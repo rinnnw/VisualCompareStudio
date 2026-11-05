@@ -10,6 +10,7 @@ import { activeTracks, displayOrder, resolveMode, effectiveReference } from '../
 import type { MetricResult } from '../core/metrics'
 import { panBy, zoomAt } from '../core/view'
 import { DiffPanel } from './DiffPanel'
+import { Icon } from './Icon'
 import { AlignPanel } from './AlignPanel'
 import { Inspector, type Hover } from './Inspector'
 import { uvAt } from '../core/inspect'
@@ -25,7 +26,7 @@ type Drag =
   | { kind: 'pan'; cell: SceneCell; lastX: number; lastY: number; moved: number; startX: number; startY: number }
   | { kind: 'slider'; cell: SceneCell }
 
-export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Element {
+export function Viewer({ onImport, onImportUrl }: { onImport: () => void; onImportUrl: () => void }): React.JSX.Element {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const sizeRef = useRef({ w: 0, h: 0 })
@@ -293,13 +294,16 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
             transformFor={transformFor}
           />
         )}
-        {!hasTracks && <EmptyState onImport={onImport} hasHidden={tracks.length > 0} />}
+        {!hasTracks && <EmptyState onImport={onImport} onImportUrl={onImportUrl} hasHidden={tracks.length > 0} />}
         {glError && <div className="viewer-error">无法初始化 WebGL2：{glError}</div>}
       </div>
       {display.channel !== 'rgb' && hasTracks && (
         <div className="channel-badge">
+          <Icon name="layers" size={14} />
           正在查看：{CHANNEL_LABEL[display.channel]}
-          <button onClick={() => useStore.getState().setDisplay({ channel: 'rgb' })}>恢复 RGB</button>
+          <button className="btn btn-label sm" onClick={() => useStore.getState().setDisplay({ channel: 'rgb' })} data-kbd="C">
+            恢复 RGB
+          </button>
         </div>
       )}
       <div className="float-right">
@@ -321,7 +325,7 @@ interface BlindInfo {
 function Badge({ t, blind }: { t: TrackMeta; blind: BlindInfo | null }): React.JSX.Element {
   if (blind?.hidden)
     return (
-      <span className="badge" style={{ background: '#9a9aa4' }}>
+      <span className="badge" style={{ background: 'var(--blind)' }}>
         #{blind.pos.get(t.id)}
       </span>
     )
@@ -432,13 +436,13 @@ function CellOverlay({
   const t = byId.get(cell.trackIds[0])!
   const m = grid?.[t.id]
   return (
-    <div className={`cell-overlay${selected ? ' selected' : ''}`} style={{ ...style, ['--c' as string]: blind?.hidden ? '#9a9aa4' : t.color }}>
+    <div className={`cell-overlay${selected ? ' selected' : ''}`} style={{ ...style, ['--c' as string]: blind?.hidden ? 'var(--blind)' : t.color }}>
       {m && <SsimGrid cell={cell} m={m} />}
       <div className="cell-top left">
         <Chip t={t} suffix={res(t)} blind={blind} />
         {refId === t.id && !blind?.hidden && <span className="ref-tag">参考</span>}
       </div>
-      <div className="cell-letter" style={{ background: blind?.hidden ? '#9a9aa4' : t.color }}>
+      <div className="cell-letter" style={{ background: blind?.hidden ? 'var(--blind)' : t.color }}>
         {blind ? `#${blind.pos.get(t.id)}` : t.label}
       </div>
       {maximized && <div className="cell-hint">双击返回网格</div>}

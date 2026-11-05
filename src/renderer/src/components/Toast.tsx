@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useStore } from '../store'
+import { Icon } from './Icon'
 
 export function Toast(): React.JSX.Element | null {
   const toast = useStore((s) => s.toast)
@@ -10,11 +11,16 @@ export function Toast(): React.JSX.Element | null {
     return () => clearTimeout(id)
   }, [toast, showToast])
   if (!toast) return null
+  const bad = /失败|无法|错误|不支持|超时|太大|太少|对应不上/.test(toast)
+  const busy = /^正在/.test(toast)
   return (
-    <div className="toast" role="status" onClick={() => showToast(null)}>
-      {toast.split('\n').map((line, i) => (
-        <div key={i}>{line}</div>
-      ))}
+    <div className={`toast${bad ? ' bad' : ''}`} role="status" onClick={() => showToast(null)}>
+      <Icon name={bad ? 'warn' : busy ? 'spinner' : 'checkCircle'} size={16} className={busy ? 'spin' : ''} />
+      <div className="toast-text">
+        {toast.split('\n').map((line, i) => (
+          <div key={i}>{line}</div>
+        ))}
+      </div>
     </div>
   )
 }

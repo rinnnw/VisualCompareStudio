@@ -1,4 +1,5 @@
 import { useStore } from '../store'
+import { FloatPanel } from './ui'
 
 /** Floating controls + legend for the difference heatmap. */
 export function DiffPanel(): React.JSX.Element {
@@ -7,12 +8,12 @@ export function DiffPanel(): React.JSX.Element {
   const scaleMax = diff.metric === 'perceptual' ? `ΔE ${(100 / diff.amp).toFixed(1)}` : `${Math.round(255 / diff.amp)} 级`
 
   return (
-    <div className="diff-panel" onPointerDown={(e) => e.stopPropagation()}>
-      <div className="seg">
-        <button className={diff.metric === 'perceptual' ? 'on' : ''} onClick={() => setDiff({ metric: 'perceptual' })}>
+    <FloatPanel icon="diff" title="差异热力图" className="diff-panel">
+      <div className="seg full">
+        <button className={`seg-btn${diff.metric === 'perceptual' ? ' on' : ''}`} onClick={() => setDiff({ metric: 'perceptual' })} data-tip="CIEDE2000 感知色差，接近人眼感受">
           感知 ΔE2000
         </button>
-        <button className={diff.metric === 'absolute' ? 'on' : ''} onClick={() => setDiff({ metric: 'absolute' })}>
+        <button className={`seg-btn${diff.metric === 'absolute' ? ' on' : ''}`} onClick={() => setDiff({ metric: 'absolute' })} data-tip="RGB 通道的最大绝对差">
           绝对 RGB
         </button>
       </div>
@@ -59,6 +60,6 @@ export function DiffPanel(): React.JSX.Element {
           <span>≥ {scaleMax}</span>
         </div>
       </div>
-    </div>
+    </FloatPanel>
   )
 }

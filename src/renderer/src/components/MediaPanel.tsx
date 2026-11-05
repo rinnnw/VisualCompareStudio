@@ -5,6 +5,8 @@ import { disableProxies, enableProxies, PROXY_SUGGEST_AT } from '../core/proxy'
 import { disposeMedia } from '../core/media'
 import { formatDuration } from '../core/time'
 import { Icon } from './Icon'
+import { IconButton } from './ui'
+import { importClipboard } from '../core/importing'
 import type { TrackMeta } from '../core/types'
 
 const formatBytes = (b: number): string =>
@@ -47,7 +49,7 @@ function TrackTags({ t }: { t: TrackMeta }): React.JSX.Element | null {
   return (
     <div className="tags">
       {tags.map((g) => (
-        <span key={g.text} className={`tag${g.tone ? ` ${g.tone}` : ''}`} title={g.title}>
+        <span key={g.text} className={`tag${g.tone ? ` ${g.tone}` : ''}`} data-tip={g.title}>
           {g.text}
         </span>
       ))}
@@ -55,11 +57,12 @@ function TrackTags({ t }: { t: TrackMeta }): React.JSX.Element | null {
   )
 }
 
-export function MediaPanel({ onImport }: { onImport: () => void }): React.JSX.Element {
+export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; onShortcuts: () => void }): React.JSX.Element {
   const s = useStaticState()
   const [dragId, setDragId] = useState<string | null>(null)
   const [overIndex, setOverIndex] = useState<number | null>(null)
   const ref = effectiveReference(s)
+  const active = activeTracks(s.tracks).length
   const activeVideos = activeTracks(s.tracks).filter((t) => t.kind === 'video').length
   const blindHidden = s.blind.on && !s.blind.revealed
   // During a blind test list tracks in the shuffled display order so the panel can't give it away.
@@ -73,25 +76,25 @@ export function MediaPanel({ onImport }: { onImport: () => void }): React.JSX.El
   }
 
   return (
-    <aside className="panel">
+    <aside className="panel side-panel">
       <div className="panel-head">
-        <span>素材</span>
-        <span className="count">
-          {activeTracks(s.tracks).length} / {s.tracks.length}
-          <small> · 上限 {MAX_TRACKS}</small>
-        </span>
+        <h2>素材</h2>
+        {s.tracks.length > 0 && (
+          <span className="count-pill" data-tip={`显示中 ${active} 路，共 ${s.tracks.length} 路（上限 ${MAX_TRACKS}）`}>
+            {active}/{s.tracks.length}
+          </span>
+        )}
+        <span className="grow" />
+        <IconButton icon="paste" tip="从剪贴板粘贴" kbd="Ctrl/⌘+V" onClick={() => void importClipboard()} />
+        <IconButton icon="plus" tip="导入文件" kbd="Ctrl/⌘+O" onClick={onImport} />
       </div>
 
-      <button className="dropzone" onClick={onImport}>
-        <Icon name="upload" size={18} />
-        <span>拖入或点击导入（可多选）</span>
-      </button>
-
-      {window.vcs && (activeVideos >= PROXY_SUGGEST_AT || s.useProxies) && (
-        <div className="proxy-toggle">
-          <Icon name="bolt" size={14} />
+      {(window.vcs && (activeVideos >= PROXY_SUGGEST_AT || s.useProxies)) && (
+        <div className="notice">
+          <Icon name="bolt" size={15} />
           <span>{s.useProxies ? '代理播放中（540p），暂停时仍显示原片' : `${activeVideos} 路视频同时播放，可用低分辨率代理`}</span>
           <button
+            className="btn btn-label sm"
             disabled={proxyBusy}
             onClick={async () => {
               if (s.useProxies) return disableProxies()
@@ -106,122 +109,128 @@ export function MediaPanel({ onImport }: { onImport: () => void }): React.JSX.El
         </div>
       )}
       {activeVideos > SMOOTH_VIDEO_LIMIT && !s.useProxies && (
-        <div className="warn">同时播放 {activeVideos} 路视频可能卡顿{window.vcs ? '，建议开启代理播放' : '，可先隐藏部分轨道'}。</div>
+        <div className="notice warn">
+          <Icon name="warn" size={15} />
+          <span>同时播放 {activeVideos} 路视频可能卡顿{window.vcs ? '，建议开启代理播放' : '，可先隐藏部分轨道'}。</span>
+        </div>
       )}
-      {blindHidden && <div className="warn">盲测中：顺序已打乱，文件名已隐藏。评估完成后点「揭晓」。</div>}
+      {blindHidden && (
+        <div className="notice accent">
+          <Icon name="blind" size={15} />
+          <span>盲测中：顺序已打乱，文件名已隐藏。评估后点「揭晓」。</span>
+        </div>
+      )}
 
       <ol className="tracks">
-        {list.map((t, i) => (
-          <li
-            key={t.id}
-            className={`track${t.visible ? '' : ' hidden'}${overIndex === i && dragId ? ' drop-target' : ''}`}
-            draggable={!blindHidden}
-            onDragStart={(e) => {
-              setDragId(t.id)
-              e.dataTransfer.effectAllowed = 'move'
-              e.dataTransfer.setData('application/x-vcs-track', t.id)
-            }}
-            onDragOver={(e) => {
-              if (!dragId) return
-              e.preventDefault()
-              e.stopPropagation()
-              setOverIndex(i)
-            }}
-            onDrop={(e) => {
-              if (!dragId) return
-              e.preventDefault()
-              e.stopPropagation()
-              s.moveTrack(dragId, i)
-              setDragId(null)
-              setOverIndex(null)
-            }}
-            onDragEnd={() => {
-              setDragId(null)
-              setOverIndex(null)
-            }}
-            data-testid="track"
-          >
-            <span className="grip">
-              <Icon name="drag" size={14} />
-            </span>
-            <div className="thumb" style={{ borderColor: blindHidden ? '#9a9aa4' : t.color }}>
-              {t.thumbnail && !blindHidden && <img src={t.thumbnail} alt="" />}
-              <span className="badge" style={{ background: blindHidden ? '#9a9aa4' : t.color }}>
-                {blindHidden ? `#${pos.get(t.id) ?? '-'}` : s.blind.on ? `#${pos.get(t.id) ?? '-'} ${t.label}` : t.label}
+        {list.map((t, i) => {
+          const isRef = ref === t.id
+          const color = blindHidden ? 'var(--blind)' : t.color
+          return (
+            <li
+              key={t.id}
+              className={`track${t.visible ? '' : ' hidden'}${isRef && !blindHidden ? ' is-ref' : ''}${overIndex === i && dragId ? ' drop-target' : ''}`}
+              style={{ ['--c' as string]: color }}
+              draggable={!blindHidden}
+              onDragStart={(e) => {
+                setDragId(t.id)
+                e.dataTransfer.effectAllowed = 'move'
+                e.dataTransfer.setData('application/x-vcs-track', t.id)
+              }}
+              onDragOver={(e) => {
+                if (!dragId) return
+                e.preventDefault()
+                e.stopPropagation()
+                setOverIndex(i)
+              }}
+              onDrop={(e) => {
+                if (!dragId) return
+                e.preventDefault()
+                e.stopPropagation()
+                s.moveTrack(dragId, i)
+                setDragId(null)
+                setOverIndex(null)
+              }}
+              onDragEnd={() => {
+                setDragId(null)
+                setOverIndex(null)
+              }}
+              data-testid="track"
+            >
+              <span className="grip" aria-hidden="true">
+                <Icon name="drag" size={14} />
               </span>
-            </div>
-            <div className="track-info">
-              <div className="track-name" title={blindHidden ? '' : t.name}>
-                {blindHidden ? '（已隐藏）' : t.name}
+              <div className="thumb">
+                {t.thumbnail && !blindHidden && <img src={t.thumbnail} alt="" draggable={false} />}
+                <span className="badge">{blindHidden ? `#${pos.get(t.id) ?? '-'}` : s.blind.on ? `#${pos.get(t.id) ?? '-'} ${t.label}` : t.label}</span>
               </div>
-              {!blindHidden && (
-                <div className="track-meta">
-                  {t.kind === 'video' ? '视频' : '图片'} · {t.width}×{t.height}
-                  {t.kind === 'video' && (
-                    <>
-                      {' '}
-                      · {formatDuration(t.duration)} · {t.fpsSource === 'container' ? '' : '~'}
-                      {t.fps}fps
-                    </>
-                  )}
-                  {' '}· {formatBytes(t.sizeBytes)}
+              <div className="track-info">
+                <div className="track-name">
+                  <span className="tn-text" title={blindHidden ? '' : t.name}>
+                    {blindHidden ? '已隐藏' : t.name}
+                  </span>
+                  {isRef && !blindHidden && <Icon name="star" size={12} className="tn-ref" />}
+                  {s.audioId === t.id && t.kind === 'video' && !blindHidden && <Icon name="volume" size={12} className="tn-audio" />}
+                  {!t.visible && <Icon name="eyeOff" size={12} className="tn-hidden" />}
                 </div>
-              )}
-            </div>
-            {!blindHidden && <TrackTags t={t} />}
-            <div className="track-actions">
-              {!blindHidden && (
-                <button
-                  className={ref === t.id ? 'on star' : 'star'}
-                  title={ref === t.id ? '参考轨道（差异模式以它为基准）' : '设为参考'}
-                  onClick={() => s.setReference(t.id)}
-                >
-                  <Icon name="star" size={14} />
-                </button>
-              )}
-              {t.kind === 'video' && !blindHidden && (
-                <button
-                  className={s.audioId === t.id ? 'on' : ''}
-                  title={s.audioId === t.id ? '正在播放这一路的声音' : '播放这一路的声音'}
-                  onClick={() => s.setAudio(t.id)}
-                >
-                  <Icon name={s.audioId === t.id ? 'volume' : 'mute'} size={14} />
-                </button>
-              )}
-              <button title={t.visible ? '隐藏' : '显示'} onClick={() => s.toggleVisible(t.id)}>
-                <Icon name={t.visible ? 'eye' : 'eyeOff'} size={14} />
-              </button>
-              <button title="移除" onClick={() => remove(t.id)}>
-                <Icon name="close" size={14} />
-              </button>
-            </div>
+                {!blindHidden && (
+                  <div className="track-meta">
+                    {t.width}×{t.height}
+                    {t.kind === 'video' && (
+                      <>
+                        <i>·</i>
+                        {formatDuration(t.duration)}
+                        <i>·</i>
+                        {t.fpsSource === 'container' ? '' : '~'}
+                        {t.fps} fps
+                      </>
+                    )}
+                    <i>·</i>
+                    {formatBytes(t.sizeBytes)}
+                  </div>
+                )}
+              </div>
+              <div className="track-actions">
+                {!blindHidden && (
+                  <IconButton
+                    icon="star"
+                    tip={isRef ? '参考轨道：差异、指标和对齐以它为基准' : '设为参考'}
+                    active={isRef}
+                    className="star"
+                    onClick={() => s.setReference(t.id)}
+                  />
+                )}
+                {t.kind === 'video' && !blindHidden && (
+                  <IconButton
+                    icon={s.audioId === t.id ? 'volume' : 'mute'}
+                    tip={s.audioId === t.id ? '正在播放这一路的声音' : '播放这一路的声音'}
+                    active={s.audioId === t.id}
+                    onClick={() => s.setAudio(t.id)}
+                  />
+                )}
+                <IconButton icon={t.visible ? 'eye' : 'eyeOff'} tip={t.visible ? '隐藏' : '显示'} onClick={() => s.toggleVisible(t.id)} />
+                <IconButton icon="close" tip="移除" onClick={() => remove(t.id)} className="danger" />
+              </div>
+              {!blindHidden && <TrackTags t={t} />}
+            </li>
+          )
+        })}
+        {s.tracks.length > 0 && s.tracks.length < MAX_TRACKS && (
+          <li className="add-card">
+            <button onClick={onImport}>
+              <Icon name="plus" size={15} />
+              <span>添加素材</span>
+              <small>拖入、粘贴或点击选择</small>
+            </button>
           </li>
-        ))}
+        )}
       </ol>
 
-      <details className="shortcuts">
-        <summary>快捷键</summary>
-        <dl>
-          <dt>空格 / K</dt><dd>播放 / 暂停</dd>
-          <dt>← →</dt><dd>上 / 下一帧</dd>
-          <dt>Shift + ← →</dt><dd>后退 / 前进 1 秒</dd>
-          <dt>J / L</dt><dd>减速 / 加速</dd>
-          <dt>G S V D</dt><dd>网格 / 并排 / 滑块 / 差异</dd>
-          <dt>滚轮 / 拖动</dt><dd>同步缩放 / 平移</dd>
-          <dt>0 · 1</dt><dd>适应窗口 · 1:1 像素</dd>
-          <dt>双击</dt><dd>放大单格 / 返回</dd>
-          <dt>Ctrl/⌘ + 点两格</dt><dd>这两路进入滑块</dd>
-          <dt>Esc</dt><dd>返回</dd>
-          <dt>A</dt><dd>开 / 关画面对齐（对比对齐前后）</dd>
-          <dt>P · N</dt><dd>取色（像素检查） · 文件信息</dd>
-          <dt>C</dt><dd>切换通道：RGB → R → G → B → Alpha → 亮度</dd>
-          <dt>I · B</dt><dd>指标面板 · 盲测 / 揭晓 / 结束</dd>
-          <dt>Ctrl/⌘ + V</dt><dd>粘贴图片、文件或网址</dd>
-          <dt>Ctrl/⌘ + S</dt><dd>保存项目</dd>
-          <dt>Ctrl/⌘ + Shift + O</dt><dd>打开项目</dd>
-          <dt>Ctrl/⌘ + E</dt><dd>导出</dd>
-        </dl>
-      </details>
+      <div className="panel-foot">
+        <button className="btn btn-label sm ghost" onClick={onShortcuts} data-tip="全部快捷键" data-kbd="?">
+          <Icon name="keyboard" />
+          <span className="btn-text">快捷键</span>
+        </button>
+      </div>
     </aside>
   )
 }

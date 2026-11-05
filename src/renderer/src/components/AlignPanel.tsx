@@ -5,6 +5,8 @@ import { activeTracks, displayOrder, effectiveReference } from '../core/modes'
 import { affineToParams, IDENTITY, paramsToAffine, type AlignParams } from '../core/alignmath'
 import { autoAlign } from '../core/aligner'
 import type { Alignment, TrackMeta } from '../core/types'
+import { FloatPanel, IconButton } from './ui'
+import { Icon } from './Icon'
 
 const fmtPct = (v: number): string => `${(v * 100).toFixed(1)}%`
 
@@ -31,8 +33,8 @@ function NumberField({
   return (
     <label className="ap-field">
       <span>{label}</span>
-      <button onClick={() => onChange(value - step)} title={`−${step}${unit}`}>
-        −
+      <button className="btn btn-icon xs" onClick={() => onChange(value - step)} aria-label={`减少 ${step}${unit}`}>
+        <Icon name="minus" size={13} />
       </button>
       <input
         value={draft ?? value.toFixed(decimals)}
@@ -46,8 +48,8 @@ function NumberField({
           }
         }}
       />
-      <button onClick={() => onChange(value + step)} title={`+${step}${unit}`}>
-        +
+      <button className="btn btn-icon xs" onClick={() => onChange(value + step)} aria-label={`增加 ${step}${unit}`}>
+        <Icon name="plus" size={13} />
       </button>
       <em>{unit}</em>
     </label>
@@ -99,25 +101,19 @@ function Row({
         {status?.state === 'running' ? (
           <span className="ap-state">计算中…</span>
         ) : status?.state === 'failed' ? (
-          <span className="ap-state bad" title={status.reason}>
+          <span className="ap-state bad" data-tip={status.reason}>
             失败
           </span>
         ) : valid ? (
-          <span className={`ap-state ${quality ?? ''}`} title={a.manual ? '手动调整' : `相似度 ${a.score?.toFixed(3)} · 匹配点 ${a.inliers}`}>
+          <span className={`ap-state ${quality ?? ''}`} data-tip={a.manual ? '手动调整' : `相似度 ${a.score?.toFixed(3)} · 匹配点 ${a.inliers}`}>
             {a.manual ? '手动' : `相似度 ${(a.score ?? 0).toFixed(2)}`}
           </span>
         ) : (
           <span className="ap-state">未对齐</span>
         )}
-        <button onClick={() => void autoAlign([t.id])} title="只重新对齐这一路" disabled={status?.state === 'running'}>
-          对齐
-        </button>
-        <button onClick={() => setOpen(!open)} className={open ? 'on' : ''} title="手动微调">
-          微调
-        </button>
-        <button onClick={() => (s.setAlignment(t.id, null), s.setAlignStatus(t.id, null))} disabled={!valid} title="取消这一路的对齐">
-          重置
-        </button>
+        <IconButton icon="align" tip="只重新对齐这一路" disabled={status?.state === 'running'} onClick={() => void autoAlign([t.id])} />
+        <IconButton icon="crosshair" tip="手动微调" label="微调" active={open} onClick={() => setOpen(!open)} className="sm" />
+        <IconButton icon="reset" tip="取消这一路的对齐" disabled={!valid} onClick={() => (s.setAlignment(t.id, null), s.setAlignStatus(t.id, null))} />
       </div>
       {status?.state === 'failed' && <div className="ap-reason">{status.reason}</div>}
       {valid && !open && (
@@ -161,37 +157,41 @@ export function AlignPanel(): React.JSX.Element | null {
   const hidden = st.blind.on && !st.blind.revealed
   const pos = new Map(order.map((t, i) => [t.id, i + 1]))
   const tag = (t: TrackMeta): string => (hidden ? `#${pos.get(t.id)}` : t.label)
-  const color = (t: TrackMeta): string => (hidden ? '#9a9aa4' : t.color)
+  const color = (t: TrackMeta): string => (hidden ? 'var(--blind)' : t.color)
   const rows = order.filter((t) => t.id !== refId)
   const running = Object.values(st.alignStatus).some((x) => x.state === 'running')
 
   return (
-    <div className="align-panel" onPointerDown={(e) => e.stopPropagation()} data-testid="align-panel">
-      <div className="mp-head">
-        <strong>画面对齐</strong>
-        <label className="ap-toggle" title="对比对齐前后（A）">
-          <input type="checkbox" checked={st.alignOn} onChange={(e) => s.setAlignOn(e.target.checked)} data-testid="align-on" />
+    <FloatPanel
+      icon="align"
+      title="画面对齐"
+      className="align-panel"
+      testid="align-panel"
+      onClose={() => s.setAlignOpen(false)}
+      extra={
+        <label className="ap-toggle" data-tip="对比对齐前后" data-kbd="A">
+          <input type="checkbox" className="switch" checked={st.alignOn} onChange={(e) => s.setAlignOn(e.target.checked)} data-testid="align-on" />
           应用
         </label>
-        <button className="mp-close" onClick={() => s.setAlignOpen(false)} title="关闭">
-          ✕
-        </button>
-      </div>
+      }
+    >
       {ref ? (
         <>
           <div className="mp-ref">
-            参考：
+            <Icon name="star" size={13} />
+            参考
             <span className="badge" style={{ background: color(ref) }}>
               {tag(ref)}
             </span>{' '}
             {hidden ? '' : ref.name}
           </div>
           <div className="ap-actions">
-            <button className="primary" onClick={() => void autoAlign()} disabled={running || rows.length === 0} data-testid="align-auto">
-              {running ? '对齐中…' : '自动对齐全部'}
+            <button className="btn btn-label primary" onClick={() => void autoAlign()} disabled={running || rows.length === 0} data-testid="align-auto">
+              <Icon name={running ? 'spinner' : 'align'} className={running ? 'spin' : ''} />
+              <span className="btn-text">{running ? '对齐中…' : '自动对齐全部'}</span>
             </button>
-            <label>
-              <input type="checkbox" checked={st.alignRotation} onChange={(e) => s.setAlignRotation(e.target.checked)} />
+            <label data-tip="关闭后只估计缩放和平移">
+              <input type="checkbox" className="switch" checked={st.alignRotation} onChange={(e) => s.setAlignRotation(e.target.checked)} />
               允许旋转
             </label>
           </div>
@@ -206,6 +206,6 @@ export function AlignPanel(): React.JSX.Element | null {
       ) : (
         <p className="ap-hint">先导入至少两路素材。</p>
       )}
-    </div>
+    </FloatPanel>
   )
 }

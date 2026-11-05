@@ -7,6 +7,7 @@ import { buildScene } from '../core/scene'
 import { oneToOneZoom } from '../core/view'
 import type { DisplaySettings, ViewMode } from '../core/types'
 import { Icon, type IconName } from './Icon'
+import { IconButton } from './ui'
 
 export const CHANNEL_LABEL: Record<DisplaySettings['channel'], string> = {
   rgb: 'RGB',
@@ -25,18 +26,26 @@ const MODES: { mode: ViewMode; label: string; icon: IconName; key: string }[] = 
   { mode: 'difference', label: '差异', icon: 'diff', key: 'D' }
 ]
 
-type MenuItem = { label: string; hint?: string; onClick: () => void; checked?: boolean } | { section: string }
+type MenuItem =
+  | { label: string; hint?: string; icon?: IconName; onClick: () => void; checked?: boolean; disabled?: boolean }
+  | { section: string }
 
-function Menu({
+export function Menu({
   label,
   icon,
   items,
-  className
+  className,
+  tip,
+  kbd,
+  align = 'right'
 }: {
   label: string
   icon: IconName
   items: MenuItem[]
   className?: string
+  tip: string
+  kbd?: string
+  align?: 'left' | 'right'
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -45,17 +54,32 @@ function Menu({
     const close = (e: PointerEvent): void => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false)
     }
+    const esc = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setOpen(false)
+    }
     window.addEventListener('pointerdown', close)
-    return () => window.removeEventListener('pointerdown', close)
+    window.addEventListener('keydown', esc)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', esc)
+    }
   }, [open])
   return (
     <div className="menu" ref={ref}>
-      <button className={`${className ?? ''}${open ? ' on' : ''}`} onClick={() => setOpen(!open)} aria-label={label || '更多'}>
+      <button
+        className={`btn ${label ? 'btn-label' : 'btn-icon'} ${className ?? ''}${open ? ' open' : ''}`}
+        onClick={() => setOpen(!open)}
+        aria-label={label || tip}
+        aria-expanded={open}
+        data-tip={open ? undefined : tip}
+        data-kbd={kbd}
+      >
         <Icon name={icon} />
-        {label}
+        {label && <span className="btn-text">{label}</span>}
+        {label && <Icon name="chevron" size={13} className="caret" />}
       </button>
       {open && (
-        <div className="menu-list">
+        <div className={`menu-list ${align}`} role="menu">
           {items.map((it) =>
             'section' in it ? (
               <div key={it.section} className="menu-section">
@@ -64,17 +88,17 @@ function Menu({
             ) : (
               <button
                 key={it.label}
+                role="menuitem"
+                disabled={it.disabled}
                 className={it.checked ? 'checked' : ''}
                 onClick={() => {
                   setOpen(false)
                   it.onClick()
                 }}
               >
-                <span>
-                  {it.checked !== undefined && <span className="check">{it.checked ? '●' : ''}</span>}
-                  {it.label}
-                </span>
-                {it.hint && <kbd>{it.hint}</kbd>}
+                <span className="mi-icon">{it.checked ? <Icon name="check" size={14} /> : it.icon ? <Icon name={it.icon} size={14} /> : null}</span>
+                <span className="mi-label">{it.label}</span>
+                {it.hint && <kbd className="kbd">{it.hint}</kbd>}
               </button>
             )
           )}
@@ -83,6 +107,8 @@ function Menu({
     </div>
   )
 }
+
+const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
 export function Toolbar({
   onImport,
@@ -111,77 +137,90 @@ export function Toolbar({
 
   const ref = effectiveReference(s)
   const refTrack = s.tracks.find((t) => t.id === ref)
+  const blindHidden = s.blind.on && !s.blind.revealed
 
   return (
     <header className="toolbar">
-      <div className="brand">
-        <span className="brand-mark" />
-        VisualCompare <em>Studio</em>
+      <div className="brand" aria-label="VisualCompare Studio">
+        <span className="brand-mark" aria-hidden="true">
+          <i />
+          <i />
+        </span>
+        <span className="brand-name">
+          VisualCompare <em>Studio</em>
+        </span>
       </div>
 
-      <nav className="modes" aria-label="对比模式">
+      <nav className="seg modes" aria-label="对比模式">
         {MODES.map((m) => {
           const disabled = !available[m.mode]
-          const title =
+          const tip =
             m.mode === 'slider' && disabled
               ? n > 2
-                ? '滑块只比较两路：Ctrl/⌘ + 点击任意两格进入'
+                ? `滑块只比较两路：${MOD} + 点击任意两格进入`
                 : '至少需要两路素材'
               : m.mode === 'difference' && disabled
                 ? '至少需要两路素材'
-                : `${m.label}（${m.key}）`
+                : m.label
           return (
             <button
               key={m.mode}
-              className={`mode${resolved === m.mode ? ' on' : ''}`}
+              className={`seg-btn${resolved === m.mode ? ' on' : ''}`}
               disabled={disabled}
-              title={title}
+              data-tip={tip}
+              data-kbd={disabled ? undefined : m.key}
+              aria-pressed={resolved === m.mode}
               onClick={() => s.setMode(m.mode)}
             >
               <Icon name={m.icon} />
-              {m.label}
+              <span className="btn-text">{m.label}</span>
             </button>
           )
         })}
       </nav>
 
-      {(resolved === 'grid' || resolved === 'difference') && (
-        <select
-          className="cols"
-          value={s.gridCols}
-          onChange={(e) => s.setGridCols(Number(e.target.value))}
-          title="网格列数"
-        >
-          <option value={0}>自动列数</option>
-          {[1, 2, 3, 4, 5, 6].map((c) => (
-            <option key={c} value={c}>
-              {c} 列
-            </option>
-          ))}
-        </select>
-      )}
-
-      {pairActive && (
-        <button className="pill" onClick={s.exitTransient} title="Esc">
-          返回 {s.modeBeforePair === 'side' ? '并排' : s.modeBeforePair === 'difference' ? '差异' : '网格'}（Esc）
-        </button>
-      )}
-      {resolved === 'difference' && refTrack && (
-        <span className="hint">
-          参考：<b style={{ color: refTrack.color }}>{refTrack.label}</b> {refTrack.name}
-        </span>
-      )}
-      {s.selection.length === 1 && <span className="hint">再 Ctrl/⌘ + 点击一格，进入滑块对比</span>}
-
-      <div className="spacer" />
+      <div className="context">
+        {(resolved === 'grid' || resolved === 'difference') && n > 1 && (
+          <label className="select" data-tip="网格列数">
+            <select value={s.gridCols} onChange={(e) => s.setGridCols(Number(e.target.value))} aria-label="网格列数">
+              <option value={0}>自动列数</option>
+              {[1, 2, 3, 4, 5, 6].map((c) => (
+                <option key={c} value={c}>
+                  {c} 列
+                </option>
+              ))}
+            </select>
+            <Icon name="chevron" size={13} />
+          </label>
+        )}
+        {pairActive && (
+          <button className="btn btn-label pill" onClick={s.exitTransient} data-tip="回到之前的模式" data-kbd="Esc">
+            <Icon name="back" />
+            <span className="btn-text">返回{s.modeBeforePair === 'side' ? '并排' : s.modeBeforePair === 'difference' ? '差异' : '网格'}</span>
+          </button>
+        )}
+        {(resolved === 'difference' || s.alignOpen) && refTrack && (
+          <span className="ref-chip" data-tip="差异、指标和对齐都以参考轨道为基准；在素材列表点星标更换">
+            <Icon name="star" size={13} />
+            参考
+            <span className="badge" style={{ background: blindHidden ? 'var(--blind)' : refTrack.color }}>
+              {blindHidden ? '?' : refTrack.label}
+            </span>
+            {!blindHidden && <span className="ref-name">{refTrack.name}</span>}
+          </span>
+        )}
+        {s.selection.length === 1 && <span className="hint">再 {MOD} + 点击一格进入滑块对比</span>}
+      </div>
 
       <div className="tools">
         <Menu
-          label={CHANNEL_LABEL[s.display.channel] === 'RGB' ? '显示' : CHANNEL_LABEL[s.display.channel]}
+          label={s.display.channel === 'rgb' ? '显示' : CHANNEL_LABEL[s.display.channel]}
           icon="layers"
+          tip="通道和透明背景"
+          kbd="C"
           className={s.display.channel !== 'rgb' ? 'on' : ''}
           items={[
-            { section: '通道（C 切换）' },
+            { section: '通道' },
             ...(Object.keys(CHANNEL_LABEL) as DisplaySettings['channel'][]).map((c) => ({
               label: CHANNEL_LABEL[c],
               checked: s.display.channel === c,
@@ -195,88 +234,97 @@ export function Toolbar({
             }))
           ]}
         />
-        <button className={s.inspectorOn ? 'on' : ''} onClick={() => s.setInspectorOn(!s.inspectorOn)} disabled={n === 0} title="像素检查：悬停查看同一位置在每一路的像素值和放大镜（P）" data-testid="inspector-toggle">
-          <Icon name="pipette" />
-          取色
-        </button>
-        <button className={s.infoOpen ? 'on' : ''} onClick={() => s.setInfoOpen(!s.infoOpen)} disabled={s.tracks.length === 0} title="文件信息、EXIF、生成参数和直方图（N）" data-testid="info-toggle">
-          <Icon name="info" />
-          信息
-        </button>
-        <button
-          className={s.alignOpen ? 'on' : ''}
-          onClick={() => s.setAlignOpen(!s.alignOpen)}
-          disabled={n < 2}
-          title="自动对齐裁切、缩放、平移或轻微旋转过的画面"
-          data-testid="align-toggle"
-        >
-          <Icon name="align" />
-          对齐
-          {Object.keys(s.alignments).length > 0 && !s.alignOn && <span className="dot" />}
-        </button>
-        <button className={s.metricsOpen ? 'on' : ''} onClick={() => s.setMetricsOpen(!s.metricsOpen)} title="PSNR / SSIM / ΔE（I）" data-testid="metrics-toggle">
-          <Icon name="chart" />
-          指标
-        </button>
-        {!s.blind.on ? (
-          <button onClick={s.startBlind} disabled={n < 2} title="打乱顺序并隐藏文件名，评估后再揭晓（B）" data-testid="blind-start">
-            <Icon name="eyeOff" />
-            盲测
-          </button>
-        ) : !s.blind.revealed ? (
-          <button className="on" onClick={s.revealBlind} title="显示每一格对应的文件（B）" data-testid="blind-reveal">
-            <Icon name="eye" />
-            揭晓
-          </button>
-        ) : (
-          <button className="on" onClick={s.stopBlind} title="恢复原始顺序（B）">
-            <Icon name="close" />
-            结束盲测
-          </button>
-        )}
-        <Menu
-          label="项目"
-          icon="folder"
-          items={[
-            { label: '打开项目…', hint: 'Ctrl/⌘ + Shift + O', onClick: () => void openProject() },
-            { label: '保存项目…', hint: 'Ctrl/⌘ + S', onClick: () => void saveProject() }
-          ]}
+        <IconButton
+          icon="pipette"
+          label="取色"
+          tip="像素检查：悬停查看每一路同一位置的像素值和放大镜"
+          kbd="P"
+          active={s.inspectorOn}
+          disabled={n === 0}
+          onClick={() => s.setInspectorOn(!s.inspectorOn)}
+          data-testid="inspector-toggle"
         />
-        <button onClick={onExport} disabled={n === 0} title="导出视频或截图（Ctrl/⌘ + E）" data-testid="export-open">
-          <Icon name="download" />
-          导出
-        </button>
+        <IconButton
+          icon="align"
+          label="对齐"
+          tip={Object.keys(s.alignments).length && !s.alignOn ? '对齐已关闭（按 A 恢复）' : '自动对齐裁切、缩放、平移或轻微旋转过的画面'}
+          kbd={Object.keys(s.alignments).length ? 'A 开关' : undefined}
+          active={s.alignOpen}
+          className={Object.keys(s.alignments).length > 0 && !s.alignOn ? 'has-dot' : ''}
+          disabled={n < 2}
+          onClick={() => s.setAlignOpen(!s.alignOpen)}
+          data-testid="align-toggle"
+        />
+        <IconButton
+          icon="chart"
+          label="指标"
+          tip="PSNR / SSIM / 色差"
+          kbd="I"
+          active={s.metricsOpen}
+          onClick={() => s.setMetricsOpen(!s.metricsOpen)}
+          data-testid="metrics-toggle"
+        />
+        {!s.blind.on ? (
+          <IconButton icon="blind" label="盲测" tip="打乱顺序并隐藏文件名，评估后再揭晓" kbd="B" disabled={n < 2} onClick={s.startBlind} data-testid="blind-start" />
+        ) : !s.blind.revealed ? (
+          <IconButton icon="eye" label="揭晓" tip="显示每一格对应的文件" kbd="B" active onClick={s.revealBlind} data-testid="blind-reveal" />
+        ) : (
+          <IconButton icon="close" label="结束盲测" tip="恢复原始顺序" kbd="B" active onClick={s.stopBlind} />
+        )}
+        <IconButton
+          icon="info"
+          label="信息"
+          tip="文件信息、EXIF、生成参数和直方图"
+          kbd="N"
+          active={s.infoOpen}
+          disabled={s.tracks.length === 0}
+          onClick={() => s.setInfoOpen(!s.infoOpen)}
+          data-testid="info-toggle"
+        />
       </div>
 
-      <div className="zoom">
-        <button onClick={() => zoomBy(1 / 1.25)} title="缩小（-）">
-          <Icon name="zoomOut" />
+      <span className="divider" />
+
+      <div className="tools">
+        <Menu
+          label=""
+          icon="folder"
+          tip="项目"
+          items={[
+            { label: '打开项目…', icon: 'folder', hint: `${MOD}+Shift+O`, onClick: () => void openProject() },
+            { label: '保存项目…', icon: 'save', hint: `${MOD}+S`, onClick: () => void saveProject(), disabled: s.tracks.length === 0 }
+          ]}
+        />
+        <IconButton icon="download" tip="导出视频或截图" kbd={`${MOD}+E`} disabled={n === 0} onClick={onExport} data-testid="export-open" />
+      </div>
+
+      <span className="divider" />
+
+      <div className="zoom" role="group" aria-label="缩放">
+        <IconButton icon="zoomOut" tip="缩小" kbd="−" onClick={() => zoomBy(1 / 1.25)} />
+        <button className="zoom-val" onClick={s.resetView} data-tip="适应窗口" data-kbd="0">
+          {Math.round(s.view.zoom * 100)}%
         </button>
-        <span className="zoom-val">{Math.round(s.view.zoom * 100)}%</span>
-        <button onClick={() => zoomBy(1.25)} title="放大（+）">
-          <Icon name="zoomIn" />
-        </button>
-        <button onClick={s.resetView} title="适应窗口（0）">
-          <Icon name="fit" />
-        </button>
-        <button onClick={oneToOne} title="1:1 像素（1）" className="txt">
+        <IconButton icon="zoomIn" tip="放大" kbd="+" onClick={() => zoomBy(1.25)} />
+        <button className="btn btn-icon txt" onClick={oneToOne} data-tip="1:1 像素" data-kbd="1">
           1:1
         </button>
       </div>
 
       <div className="split">
-        <button className="primary" onClick={onImport} title="导入文件（Ctrl/⌘ + O），也可以直接拖入窗口">
-          <Icon name="upload" />
-          导入
+        <button className="btn btn-label primary" onClick={onImport} data-tip="导入文件，也可以直接拖入窗口" data-kbd={`${MOD}+O`}>
+          <Icon name="plus" />
+          <span className="btn-text">导入</span>
         </button>
         <Menu
           label=""
           icon="chevron"
+          tip="更多导入方式"
           className="primary"
           items={[
-            { label: '选择文件…', hint: 'Ctrl/⌘ + O', onClick: onImport },
-            { label: '从剪贴板粘贴', hint: 'Ctrl/⌘ + V', onClick: () => void importClipboard() },
-            { label: '从网址导入…', onClick: onImportUrl }
+            { label: '选择文件…', icon: 'upload', hint: `${MOD}+O`, onClick: onImport },
+            { label: '从剪贴板粘贴', icon: 'paste', hint: `${MOD}+V`, onClick: () => void importClipboard() },
+            { label: '从网址导入…', icon: 'link', onClick: onImportUrl }
           ]}
         />
       </div>

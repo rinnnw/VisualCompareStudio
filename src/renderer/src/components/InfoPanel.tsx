@@ -8,6 +8,7 @@ import { histogram, histogramPath, type Histogram } from '../core/imagemeta'
 import { trackInfo, type TrackInfo } from '../core/info'
 import { formatDuration } from '../core/time'
 import { sourceSize } from '../gl/renderer'
+import { IconButton } from './ui'
 import type { TrackMeta } from '../core/types'
 
 const PLAN: Record<string, string> = {
@@ -87,7 +88,7 @@ function Card({
   return (
     <section className="info-card" data-testid="info-card">
       <header>
-        <span className="badge" style={{ background: hidden ? '#9a9aa4' : t.color }}>
+        <span className="badge" style={{ background: hidden ? 'var(--blind)' : t.color }}>
           {tag}
         </span>
         <span className="info-name" title={hidden ? '' : (t.path ?? t.name)}>
@@ -110,9 +111,7 @@ function Card({
           <div className="gen-head">
             <strong>生成参数</strong>
             <span>{g.source}</span>
-            <button onClick={() => void navigator.clipboard.writeText(g.raw)} title="复制原始参数">
-              复制
-            </button>
+            <IconButton icon="copy" tip="复制原始参数" onClick={() => void navigator.clipboard.writeText(g.raw)} />
           </div>
           {g.prompt && (
             <p className={`gen-prompt${expanded ? ' open' : ''}`} onClick={() => setExpanded(!expanded)} title="点击展开 / 收起">
@@ -190,10 +189,9 @@ export function InfoPanel(): React.JSX.Element | null {
   return (
     <aside className="info-panel" data-testid="info-panel">
       <div className="panel-head">
-        <span>文件信息</span>
-        <button className="mp-close" onClick={() => useStore.getState().setInfoOpen(false)} title="关闭（N）">
-          ✕
-        </button>
+        <h2>文件信息</h2>
+        <span className="grow" />
+        <IconButton icon="close" tip="关闭" kbd="N" onClick={() => useStore.getState().setInfoOpen(false)} />
       </div>
       <div className="info-list">
         {order.map((t) => (
