@@ -72,6 +72,10 @@ export interface AppState {
   /** Latest metrics per target track (vs the reference), or null while stale. */
   metrics: { results: Record<string, MetricResult>; referenceId: string; width: number; height: number; frame: number } | null
   ssimGridOn: boolean
+  /** Which learned / no-reference metrics the panel computes (they are slower). */
+  iqaOn: { lpips: boolean; niqe: boolean }
+  /** LPIPS (vs the reference) and NIQE (every track) for the frame in `metrics`; undefined = computing. */
+  iqa: { generation: number; lpips: Record<string, number | undefined>; niqe: Record<string, number | undefined>; error?: string } | null
 
   addTracks: (tracks: TrackMeta[]) => void
   removeTrack: (id: string) => void
@@ -197,6 +201,8 @@ export const useStore = create<AppState>()((set, get) => ({
   infoOpen: false,
   metrics: null,
   ssimGridOn: false,
+  iqaOn: { lpips: true, niqe: true },
+  iqa: null,
 
   addTracks: (incoming) =>
     set((s) => {

@@ -23,6 +23,7 @@ function lpipsNet(): Promise<Lpips> {
     ort.env.wasm.wasmBinary = assets.wasm
     ort.env.wasm.numThreads = 1
     ort.env.wasm.proxy = false
+    ort.env.logLevel = 'error'
     net = Lpips.create(ort, assets.model)
     net.catch(() => (net = null))
   }

@@ -6,8 +6,10 @@ import { activeAlignment, activeClip } from '../core/scene'
 import { exactFrames } from '../core/exactframes'
 import { analysisSize, currentSource, grabPixels } from '../core/pixels'
 import { frameIndex } from '../core/time'
+import type { MetricResult } from '../core/metrics'
 import type { MetricsRequest, MetricsResponse } from '../core/metrics.worker'
 import MetricsWorker from '../core/metrics.worker?worker&inline'
+import { iqa, fillUncovered } from '../core/iqa/client'
 import { FloatPanel } from './ui'
 import { Icon } from './Icon'
 
@@ -55,7 +57,9 @@ function useMetricsRunner(): Status {
         s.time.toFixed(5),
         ref,
         s.exactState,
-        ...order.map((t) => `${t.id}@${t.offset}:${activeAlignment(s, t.id)?.join(',') ?? ''}`)
+        `${s.iqaOn.lpips}${s.iqaOn.niqe}`,
+        // path: dataset samples swap files under the same track ids
+        ...order.map((t) => `${t.id}@${t.path ?? t.name}@${t.offset}:${activeAlignment(s, t.id)?.join(',') ?? ''}`)
       ].join('|')
       if (key === keyRef.current) return
       keyRef.current = key
@@ -75,17 +79,24 @@ function useMetricsRunner(): Status {
         const src = currentSource(id)
         if (src) targets.push({ id, data: grabPixels(src, w, h, activeAlignment(s, id), activeClip(s, id)).buffer })
       }
-      const refData = grabPixels(refSrc, w, h).buffer
+      const refPixels = grabPixels(refSrc, w, h)
+      startIqa(ref, ids, refPixels, w, h)
+      const refData = refPixels.buffer
       const jobId = ++jobRef.current
       pendingMeta.current = { referenceId: ref, width: w, height: h, frame: frameIndex(s.time, masterFps(s)) }
       worker.postMessage({ jobId, w, h, ref: refData, targets } satisfies MetricsRequest, [refData, ...targets.map((t) => t.data)])
     }
     const unsubStore = useStore.subscribe(check)
+    const unsubClose = useStore.subscribe((s, prev) => {
+      if (prev.metricsOpen && !s.metricsOpen) iqa.newGeneration()
+    })
     const unsubExact = exactFrames.subscribe(check)
     check()
     return () => {
       unsubStore()
+      unsubClose()
       unsubExact()
+      iqa.newGeneration()
       window.clearTimeout(timer)
       worker.terminate()
     }
@@ -93,7 +104,52 @@ function useMetricsRunner(): Status {
   return status
 }
 
+/**
+ * LPIPS (vs the reference, on the same aligned pixels as the other metrics) and NIQE (each
+ * track's own picture). Runs in the IQA worker after the fast metrics; results stream in.
+ */
+function startIqa(ref: string, ids: string[], refPixels: Uint8ClampedArray, w: number, h: number): void {
+  const s = useStore.getState()
+  const gen = iqa.newGeneration()
+  const lpipsOn = s.iqaOn.lpips && iqa.lpipsAvailable
+  useStore.setState({ iqa: { generation: gen, lpips: {}, niqe: {} } })
+  const patch = (kind: 'lpips' | 'niqe', id: string, v: number, error?: string): void => {
+    const cur = useStore.getState().iqa
+    if (!cur || cur.generation !== gen) return
+    useStore.setState({ iqa: { ...cur, [kind]: { ...cur[kind], [id]: v }, error: error ?? cur.error } })
+  }
+  const fail = (kind: 'lpips' | 'niqe', id: string) => (e: Error) => {
+    if (e.message !== 'cancelled') patch(kind, id, NaN, e.message)
+  }
+  if (s.iqaOn.niqe) {
+    for (const id of ids) {
+      const t = s.tracks.find((x) => x.id === id)
+      const src = currentSource(id)
+      if (!t || !src) continue
+      const size = analysisSize(t.width, t.height)
+      iqa.niqe(grabPixels(src, size.w, size.h), size.w, size.h, gen).then((v) => patch('niqe', id, v), fail('niqe', id))
+    }
+  }
+  if (lpipsOn) {
+    for (const id of ids) {
+      if (id === ref) continue
+      const src = currentSource(id)
+      if (!src) continue
+      const target = grabPixels(src, w, h, activeAlignment(s, id), activeClip(s, id))
+      fillUncovered(refPixels, target)
+      iqa.lpips(new Uint8ClampedArray(refPixels), target, w, h, gen).then((v) => patch('lpips', id, v), fail('lpips', id))
+    }
+  }
+}
+
 const fmt = (v: number, d: number): string => (Number.isNaN(v) ? '—' : Number.isFinite(v) ? v.toFixed(d) : '∞')
+/** A streamed metric: value, '…' while computing, '—' when it doesn't apply. */
+const iqaCell = (rec: Record<string, number | undefined> | undefined, id: string, digits: number): string => {
+  if (!rec) return '—'
+  if (!(id in rec)) return '…'
+  const v = rec[id]!
+  return Number.isNaN(v) ? '—' : v.toFixed(digits)
+}
 const ssimTone = (v: number): string => (v >= 0.98 ? 'good' : v >= 0.9 ? 'ok' : 'bad')
 
 export function MetricsPanel(): React.JSX.Element | null {
@@ -106,7 +162,10 @@ export function MetricsPanel(): React.JSX.Element | null {
       metrics: s.metrics,
       blindHidden: isBlindHidden(s),
       blindOn: s.blind.on,
-      gridOn: s.ssimGridOn
+      gridOn: s.ssimGridOn,
+      // re-render when streamed results arrive or the toggles change
+      _iqa: s.iqa,
+      _iqaOn: s.iqaOn
     }))
   )
   const status = useMetricsRunner()
@@ -120,6 +179,21 @@ export function MetricsPanel(): React.JSX.Element | null {
   const name = (id: string): string => {
     const t = s.tracks.find((x) => x.id === id)!
     return blindHidden ? `#${pos.get(id)}` : blindOn ? `#${pos.get(id)} ${t.label} ${t.name}` : t.name
+  }
+  const iq = useStore.getState().iqa
+  const cols = { lpips: s.iqaOn.lpips && iqa.lpipsAvailable, niqe: s.iqaOn.niqe }
+  // best value per column among the compared tracks (bold)
+  const pick = (vals: (number | undefined)[], higher: boolean): number | undefined => {
+    const ok = vals.filter((v): v is number => v !== undefined && Number.isFinite(v))
+    return ok.length ? (higher ? Math.max(...ok) : Math.min(...ok)) : undefined
+  }
+  const res = (id: string): MetricResult | undefined => (metrics?.referenceId === ref ? metrics.results[id] : undefined)
+  const best = {
+    psnr: pick(rows.map((t) => res(t.id)?.psnr), true),
+    ssim: pick(rows.map((t) => res(t.id)?.ssim), true),
+    de: pick(rows.map((t) => res(t.id)?.deltaEMean), false),
+    lpips: pick(rows.map((t) => iq?.lpips[t.id]), false),
+    niqe: pick(rows.map((t) => iq?.niqe[t.id]), false)
   }
   const colorMismatch =
     !blindHidden &&
@@ -156,16 +230,36 @@ export function MetricsPanel(): React.JSX.Element | null {
         <thead>
           <tr>
             <th />
-            <th data-tip="峰值信噪比，越高越接近参考">PSNR</th>
-            <th data-tip="结构相似度（亮度，11×11 高斯窗口），1 为完全一致">SSIM</th>
-            <th data-tip="CIEDE2000 色差均值，小于 1 人眼几乎看不出">ΔE 均值</th>
+            <th data-tip="峰值信噪比（RGB），越高越接近参考">PSNR ↑</th>
+            <th data-tip="结构相似度（亮度，11×11 高斯窗口），1 为完全一致">SSIM ↑</th>
+            {cols.lpips && <th data-tip="LPIPS（AlexNet，v0.1）：学习得到的感知距离，越低越接近参考">LPIPS ↓</th>}
+            {cols.niqe && <th data-tip="NIQE：无参考自然度评分（与 pyiqa 一致），越低越自然；参考图也有这一项">NIQE ↓</th>}
+            <th data-tip="CIEDE2000 色差均值，小于 1 人眼几乎看不出">ΔE ↓</th>
             <th data-tip="95% 的像素色差不超过这个值">ΔE P95</th>
             <th data-tip="参与比较的画面比例（对齐后两路都有画面的区域）">区域</th>
           </tr>
         </thead>
         <tbody>
+          {refTrack && cols.niqe && (
+            <tr className="mp-refrow">
+              <td className="mp-name">
+                <span className="badge" style={{ background: blindHidden ? 'var(--blind)' : refTrack.color }}>
+                  {blindHidden ? `#${pos.get(refTrack.id)}` : refTrack.label}
+                </span>
+                <span>{name(refTrack.id)}</span>
+              </td>
+              <td>参考</td>
+              <td />
+              {cols.lpips && <td />}
+              <td>{iqaCell(iq?.niqe, refTrack.id, 3)}</td>
+              <td />
+              <td />
+              <td />
+            </tr>
+          )}
           {rows.map((t) => {
             const m = metrics?.referenceId === ref ? metrics.results[t.id] : undefined
+            const b = (k: keyof typeof best, v: number | undefined): string => (v !== undefined && rows.length > 1 && v === best[k] ? ' best' : '')
             return (
               <tr key={t.id} className={status === 'computing' || status === 'waiting' ? 'stale' : ''}>
                 <td className="mp-name">
@@ -174,18 +268,36 @@ export function MetricsPanel(): React.JSX.Element | null {
                   </span>
                   <span>{name(t.id)}</span>
                 </td>
-                <td>{m ? `${fmt(m.psnr, 2)} dB` : '—'}</td>
-                <td className={m ? ssimTone(m.ssim) : ''}>{m ? fmt(m.ssim, 4) : '—'}</td>
-                <td>{m ? fmt(m.deltaEMean, 2) : '—'}</td>
+                <td className={b('psnr', m?.psnr).trim()}>{m ? `${fmt(m.psnr, 2)} dB` : '—'}</td>
+                <td className={`${m ? ssimTone(m.ssim) : ''}${b('ssim', m?.ssim)}`}>{m ? fmt(m.ssim, 4) : '—'}</td>
+                {cols.lpips && <td className={b('lpips', iq?.lpips[t.id]).trim()}>{iqaCell(iq?.lpips, t.id, 4)}</td>}
+                {cols.niqe && <td className={b('niqe', iq?.niqe[t.id]).trim()}>{iqaCell(iq?.niqe, t.id, 3)}</td>}
+                <td className={b('de', m?.deltaEMean).trim()}>{m ? fmt(m.deltaEMean, 2) : '—'}</td>
                 <td>{m ? fmt(m.deltaEP95, 2) : '—'}</td>
-                <td className="mp-cov">
-                  {m && m.coverage < 0.995 ? `${Math.round(m.coverage * 100)}%` : ''}
-                </td>
+                <td className="mp-cov">{m && m.coverage < 0.995 ? `${Math.round(m.coverage * 100)}%` : ''}</td>
               </tr>
             )
           })}
         </tbody>
       </table>
+      <div className="mp-toggles">
+        <span>更多指标</span>
+        <label data-tip={iqa.lpipsAvailable ? '学习型感知指标，每路约 0.3 秒 / 百万像素' : 'LPIPS 需要桌面版'}>
+          <input
+            type="checkbox"
+            checked={cols.lpips}
+            disabled={!iqa.lpipsAvailable}
+            onChange={(e) => useStore.setState({ iqaOn: { ...s.iqaOn, lpips: e.target.checked } })}
+            data-testid="iqa-lpips"
+          />
+          LPIPS
+        </label>
+        <label data-tip="无参考指标，图片至少 96×96">
+          <input type="checkbox" checked={cols.niqe} onChange={(e) => useStore.setState({ iqaOn: { ...s.iqaOn, niqe: e.target.checked } })} data-testid="iqa-niqe" />
+          NIQE
+        </label>
+        {iq?.error && <span className="mp-err" data-tip={iq.error}>部分指标计算失败</span>}
+      </div>
       <label className="mp-grid">
         <input type="checkbox" className="switch" checked={gridOn} onChange={(e) => s.setSsimGridOn(e.target.checked)} />
         在画面上显示 SSIM 网格（定位画质下降的区域）
