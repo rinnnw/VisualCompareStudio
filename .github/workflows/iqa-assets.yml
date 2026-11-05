@@ -26,7 +26,7 @@ jobs:
       - name: Install reference implementations
         run: |
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-          pip install lpips==0.1.4 pyiqa==0.1.16 onnx onnxscript onnxruntime pillow numpy scipy
+          pip install lpips==0.1.4 pyiqa==0.1.16 onnx onnxscript onnxruntime pillow numpy scipy opencv-python-headless
       - name: Generate model, parameters and reference values
         run: python scripts/iqa/generate_references.py
       - name: Commit results

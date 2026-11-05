@@ -156,6 +156,69 @@ def main() -> None:
         }
     with open(os.path.join(FIXTURES, 'niqe_debug.json'), 'w') as f:
         json.dump(debug, f, indent=1)
+
+    # ---- PSNR / SSIM as BasicSR computes them (basicsr/metrics/psnr_ssim.py, verbatim logic) ----
+    import cv2
+
+    def bgr_to_y(img):  # basicsr.utils.color_util.bgr2ycbcr(img / 255., y_only=True) * 255.
+        img = img.astype(np.float32) / 255.0
+        return (np.dot(img, [24.966, 128.553, 65.481]) + 16.0)[..., None]
+
+    def basicsr_psnr(img, img2, crop, y):
+        img = img.astype(np.float64)
+        img2 = img2.astype(np.float64)
+        if crop:
+            img = img[crop:-crop, crop:-crop, ...]
+            img2 = img2[crop:-crop, crop:-crop, ...]
+        if y:
+            img, img2 = bgr_to_y(img.astype(np.float32) ), bgr_to_y(img2.astype(np.float32))
+        img = img.astype(np.float64)
+        img2 = img2.astype(np.float64)
+        mse = np.mean((img - img2) ** 2)
+        return float('inf') if mse == 0 else float(10.0 * np.log10(255.0 * 255.0 / mse))
+
+    def _ssim(img, img2):
+        c1 = (0.01 * 255) ** 2
+        c2 = (0.03 * 255) ** 2
+        kernel = cv2.getGaussianKernel(11, 1.5)
+        window = np.outer(kernel, kernel.transpose())
+        mu1 = cv2.filter2D(img, -1, window)[5:-5, 5:-5]
+        mu2 = cv2.filter2D(img2, -1, window)[5:-5, 5:-5]
+        mu1_sq, mu2_sq, mu1_mu2 = mu1 ** 2, mu2 ** 2, mu1 * mu2
+        sigma1_sq = cv2.filter2D(img ** 2, -1, window)[5:-5, 5:-5] - mu1_sq
+        sigma2_sq = cv2.filter2D(img2 ** 2, -1, window)[5:-5, 5:-5] - mu2_sq
+        sigma12 = cv2.filter2D(img * img2, -1, window)[5:-5, 5:-5] - mu1_mu2
+        m = ((2 * mu1_mu2 + c1) * (2 * sigma12 + c2)) / ((mu1_sq + mu2_sq + c1) * (sigma1_sq + sigma2_sq + c2))
+        return m.mean()
+
+    def basicsr_ssim(img, img2, crop, y):
+        img = img.astype(np.float64)
+        img2 = img2.astype(np.float64)
+        if crop:
+            img = img[crop:-crop, crop:-crop, ...]
+            img2 = img2[crop:-crop, crop:-crop, ...]
+        if y:
+            img, img2 = bgr_to_y(img.astype(np.float32)), bgr_to_y(img2.astype(np.float32))
+        img = img.astype(np.float64)
+        img2 = img2.astype(np.float64)
+        return float(np.mean([_ssim(img[..., i], img2[..., i]) for i in range(img.shape[2])]))
+
+    ref['basicsr'] = {}
+    for path in files:
+        name = os.path.basename(path)
+        if name.endswith('_ref.png'):
+            continue
+        ref_name = name.split('_')[0] + '_ref.png'
+        a = cv2.imread(os.path.join(FIXTURES, ref_name), cv2.IMREAD_COLOR)  # BGR uint8, like BasicSR
+        b = cv2.imread(path, cv2.IMREAD_COLOR)
+        ref['basicsr'][f'{ref_name}|{name}'] = {
+            'psnr_rgb': basicsr_psnr(a, b, 0, False),
+            'ssim_rgb': basicsr_ssim(a, b, 0, False),
+            'psnr_y': basicsr_psnr(a, b, 0, True),
+            'ssim_y': basicsr_ssim(a, b, 0, True),
+            'psnr_y_crop4': basicsr_psnr(a, b, 4, True),
+            'ssim_y_crop4': basicsr_ssim(a, b, 4, True),
+        }
     if worst > 1e-4:
         sys.exit(f'ONNX export does not match PyTorch (max abs error {worst})')
 
