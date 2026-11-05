@@ -4,7 +4,8 @@ import type { Plugin } from 'vite'
 // The dev server needs inline scripts for React Fast Refresh, so it is skipped there.
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  // wasm-unsafe-eval: compiling WebAssembly (onnxruntime for LPIPS); it does not allow eval().
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: vcs-media:",
   "media-src 'self' blob: vcs-media:",

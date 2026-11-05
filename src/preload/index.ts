@@ -38,7 +38,8 @@ const api: VcsApi = {
   exportFrame: (id, rgba) => ipcRenderer.invoke('export:frame', id, rgba),
   exportFinish: (id) => ipcRenderer.invoke('export:finish', id),
   exportCancel: (id) => ipcRenderer.invoke('export:cancel', id),
-  showItemInFolder: (path) => ipcRenderer.send('shell:show-item', path)
+  showItemInFolder: (path) => ipcRenderer.send('shell:show-item', path),
+  iqaAssets: () => ipcRenderer.invoke('iqa:assets')
 }
 
 contextBridge.exposeInMainWorld('vcs', api)

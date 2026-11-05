@@ -6,6 +6,12 @@ directories:
 files:
   - out/**
   - package.json
+# LPIPS model and the onnxruntime WebAssembly runtime, read by the main process (src/main/ipc.ts).
+extraResources:
+  - from: resources/models
+    to: models
+  - from: node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm
+    to: models/ort-wasm-simd-threaded.wasm
 # ffmpeg is spawned as a separate process, so it must live outside the asar archive.
 asarUnpack:
   - node_modules/ffmpeg-static/ffmpeg

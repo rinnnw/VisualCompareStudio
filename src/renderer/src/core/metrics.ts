@@ -187,3 +187,106 @@ export function computeMetrics(ref: Uint8ClampedArray, target: Uint8ClampedArray
     coverage: valid / mask.length
   }
 }
+
+// ---------------------------------------------------------------- paper conventions (BasicSR)
+
+export interface PaperOptions {
+  /** 'y': BT.601 YCbCr luma (16–235, not rounded) as in BasicSR / MATLAB; 'rgb': all three channels. */
+  channel: 'rgb' | 'y'
+  /** Pixels cropped from every edge before computing (SR papers usually crop the scale factor). */
+  crop: number
+}
+
+/** Planes of 0–255 float64 values in the convention BasicSR uses (to_y_channel / RGB). */
+function planes(rgba: ArrayLike<number>, w: number, h: number, o: PaperOptions): { data: Float64Array[]; w: number; h: number } {
+  const c = Math.max(0, Math.min(o.crop, Math.floor((Math.min(w, h) - 1) / 2)))
+  const cw = w - 2 * c
+  const ch = h - 2 * c
+  const f = Math.fround
+  const out = o.channel === 'y' ? [new Float64Array(cw * ch)] : [new Float64Array(cw * ch), new Float64Array(cw * ch), new Float64Array(cw * ch)]
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const i = ((y + c) * w + x + c) * 4
+      const p = y * cw + x
+      if (o.channel === 'y') {
+        // BasicSR: float32 image / 255 → dot with float64 weights + 16 → /255 → ×255
+        const r = f(rgba[i] / 255)
+        const g = f(rgba[i + 1] / 255)
+        const b = f(rgba[i + 2] / 255)
+        out[0][p] = ((b * 24.966 + g * 128.553 + r * 65.481 + 16) / 255) * 255
+      } else {
+        out[0][p] = rgba[i]
+        out[1][p] = rgba[i + 1]
+        out[2][p] = rgba[i + 2]
+      }
+    }
+  }
+  return { data: out, w: cw, h: ch }
+}
+
+const GAUSS11: Float64Array = (() => {
+  const k = new Float64Array(11)
+  let s = 0
+  for (let i = 0; i < 11; i++) s += k[i] = Math.exp(-((i - 5) ** 2) / (2 * 1.5 * 1.5))
+  return k.map((v) => v / s)
+})()
+
+/** Separable 11×11 Gaussian, "valid" region only (BasicSR's filter2D(…)[5:-5, 5:-5]). */
+function blurValid(src: Float64Array, w: number, h: number): Float64Array {
+  const ow = w - 10
+  const oh = h - 10
+  const tmp = new Float64Array(ow * h)
+  for (let y = 0; y < h; y++) for (let x = 0; x < ow; x++) {
+    let a = 0
+    for (let k = 0; k < 11; k++) a += src[y * w + x + k] * GAUSS11[k]
+    tmp[y * ow + x] = a
+  }
+  const out = new Float64Array(ow * oh)
+  for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) {
+    let a = 0
+    for (let k = 0; k < 11; k++) a += tmp[(y + k) * ow + x] * GAUSS11[k]
+    out[y * ow + x] = a
+  }
+  return out
+}
+
+function ssimValid(a: Float64Array, b: Float64Array, w: number, h: number): number {
+  if (w < 11 || h < 11) return NaN
+  const c1 = (0.01 * 255) ** 2
+  const c2 = (0.03 * 255) ** 2
+  const mu1 = blurValid(a, w, h)
+  const mu2 = blurValid(b, w, h)
+  const s11 = blurValid(a.map((v) => v * v), w, h)
+  const s22 = blurValid(b.map((v) => v * v), w, h)
+  const s12 = blurValid(a.map((v, i) => v * b[i]), w, h)
+  let sum = 0
+  for (let i = 0; i < mu1.length; i++) {
+    const m1 = mu1[i]
+    const m2 = mu2[i]
+    sum += ((2 * m1 * m2 + c1) * (2 * (s12[i] - m1 * m2) + c2)) / ((m1 * m1 + m2 * m2 + c1) * (s11[i] - m1 * m1 + (s22[i] - m2 * m2) + c2))
+  }
+  return sum / mu1.length
+}
+
+/**
+ * PSNR and SSIM exactly as BasicSR's calculate_psnr / calculate_ssim (the code most super-
+ * resolution papers report): float64, data range 255, optional Y channel and border crop.
+ */
+export function paperMetrics(ref: ArrayLike<number>, target: ArrayLike<number>, w: number, h: number, o: PaperOptions): { psnr: number; ssim: number } {
+  const A = planes(ref, w, h, o)
+  const B = planes(target, w, h, o)
+  let se = 0
+  let n = 0
+  for (let c = 0; c < A.data.length; c++) {
+    for (let i = 0; i < A.data[c].length; i++) {
+      const d = A.data[c][i] - B.data[c][i]
+      se += d * d
+    }
+    n += A.data[c].length
+  }
+  const mse = se / n
+  const psnr = mse === 0 ? Infinity : 20 * Math.log10(255 / Math.sqrt(mse))
+  let s = 0
+  for (let c = 0; c < A.data.length; c++) s += ssimValid(A.data[c], B.data[c], A.w, A.h)
+  return { psnr, ssim: s / A.data.length }
+}

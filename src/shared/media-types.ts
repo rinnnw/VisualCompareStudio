@@ -85,6 +85,8 @@ export interface ProjectDataset {
   sampleKey: string | null
   /** Per-sample alignments by method id. */
   alignments: Record<string, Record<string, { refMethodId: string; m: number[]; manual: boolean; score: number | null; clip?: unknown }>>
+  /** Dataset metrics table (renderer type MetricsTable). */
+  metricsTable?: unknown
 }
 
 export interface OpenedProject {
@@ -152,4 +154,6 @@ export interface VcsApi {
   exportFinish: (exportId: string) => Promise<{ path: string }>
   exportCancel: (exportId: string) => Promise<void>
   showItemInFolder: (path: string) => void
+  /** LPIPS ONNX model and the onnxruntime wasm binary (shipped with the app). */
+  iqaAssets: () => Promise<{ model: ArrayBuffer; wasm: ArrayBuffer }>
 }

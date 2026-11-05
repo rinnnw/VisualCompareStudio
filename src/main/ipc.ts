@@ -1,5 +1,5 @@
-import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { readdir, stat, writeFile } from 'node:fs/promises'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { isMediaFile } from '../shared/media-ext'
 import { ExportManager } from './export'
@@ -12,6 +12,24 @@ export function registerIpc(media: MediaService, exporter: ExportManager): void 
     BrowserWindow.fromWebContents(e.sender) ?? undefined
 
   registerProjectIpc()
+
+  // LPIPS network and the onnxruntime WebAssembly binary. Packaged: <resources>/models (see
+  // electron-builder.yml extraResources); development: straight from the repository.
+  let iqaAssets: Promise<{ model: ArrayBuffer; wasm: ArrayBuffer }> | null = null
+  ipcMain.handle('iqa:assets', () => {
+    iqaAssets ??= (async () => {
+      const dir = app.isPackaged ? join(process.resourcesPath, 'models') : null
+      const model = dir ? join(dir, 'lpips_alex_v0.1.onnx') : join(app.getAppPath(), 'resources/models/lpips_alex_v0.1.onnx')
+      const wasm = dir
+        ? join(dir, 'ort-wasm-simd-threaded.wasm')
+        : join(app.getAppPath(), 'node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm')
+      const [m, w] = await Promise.all([readFile(model), readFile(wasm)])
+      const ab = (b: Buffer): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer
+      return { model: ab(m), wasm: ab(w) }
+    })()
+    iqaAssets.catch(() => (iqaAssets = null))
+    return iqaAssets
+  })
   ipcMain.handle('media:prepare', (_e, path: string, opts?: PrepareOptions) => media.prepare(String(path), opts ?? {}))
   ipcMain.handle('media:proxy', (_e, path: string) => media.createProxy(String(path)))
   ipcMain.handle('media:save-temp', (_e, data: ArrayBuffer, name: string) => media.saveTemp(data, String(name)))
