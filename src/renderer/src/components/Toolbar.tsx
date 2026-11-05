@@ -1,11 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStaticState } from '../store'
 import { openProject, saveProject } from '../core/project'
+import { importClipboard } from '../core/importing'
 import { activeTracks, availableModes, effectiveReference, resolveMode } from '../core/modes'
 import { buildScene } from '../core/scene'
 import { oneToOneZoom } from '../core/view'
-import type { ViewMode } from '../core/types'
+import type { DisplaySettings, ViewMode } from '../core/types'
 import { Icon, type IconName } from './Icon'
+
+export const CHANNEL_LABEL: Record<DisplaySettings['channel'], string> = {
+  rgb: 'RGB',
+  r: 'R 通道',
+  g: 'G 通道',
+  b: 'B 通道',
+  a: 'Alpha 通道',
+  luma: '亮度'
+}
+const BG_LABEL: Record<DisplaySettings['background'], string> = { checker: '棋盘格', black: '黑色', white: '白色' }
 
 const MODES: { mode: ViewMode; label: string; icon: IconName; key: string }[] = [
   { mode: 'grid', label: '网格', icon: 'grid', key: 'G' },
@@ -14,7 +25,19 @@ const MODES: { mode: ViewMode; label: string; icon: IconName; key: string }[] = 
   { mode: 'difference', label: '差异', icon: 'diff', key: 'D' }
 ]
 
-function Menu({ label, icon, items }: { label: string; icon: IconName; items: { label: string; hint?: string; onClick: () => void }[] }): React.JSX.Element {
+type MenuItem = { label: string; hint?: string; onClick: () => void; checked?: boolean } | { section: string }
+
+function Menu({
+  label,
+  icon,
+  items,
+  className
+}: {
+  label: string
+  icon: IconName
+  items: MenuItem[]
+  className?: string
+}): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -27,24 +50,34 @@ function Menu({ label, icon, items }: { label: string; icon: IconName; items: { 
   }, [open])
   return (
     <div className="menu" ref={ref}>
-      <button className={open ? 'on' : ''} onClick={() => setOpen(!open)}>
+      <button className={`${className ?? ''}${open ? ' on' : ''}`} onClick={() => setOpen(!open)} aria-label={label || '更多'}>
         <Icon name={icon} />
         {label}
       </button>
       {open && (
         <div className="menu-list">
-          {items.map((it) => (
-            <button
-              key={it.label}
-              onClick={() => {
-                setOpen(false)
-                it.onClick()
-              }}
-            >
-              <span>{it.label}</span>
-              {it.hint && <kbd>{it.hint}</kbd>}
-            </button>
-          ))}
+          {items.map((it) =>
+            'section' in it ? (
+              <div key={it.section} className="menu-section">
+                {it.section}
+              </div>
+            ) : (
+              <button
+                key={it.label}
+                className={it.checked ? 'checked' : ''}
+                onClick={() => {
+                  setOpen(false)
+                  it.onClick()
+                }}
+              >
+                <span>
+                  {it.checked !== undefined && <span className="check">{it.checked ? '●' : ''}</span>}
+                  {it.label}
+                </span>
+                {it.hint && <kbd>{it.hint}</kbd>}
+              </button>
+            )
+          )}
         </div>
       )}
     </div>
@@ -53,10 +86,12 @@ function Menu({ label, icon, items }: { label: string; icon: IconName; items: { 
 
 export function Toolbar({
   onImport,
+  onImportUrl,
   onExport,
   stageSize
 }: {
   onImport: () => void
+  onImportUrl: () => void
   onExport: () => void
   stageSize: () => { w: number; h: number }
 }): React.JSX.Element {
@@ -142,6 +177,33 @@ export function Toolbar({
       <div className="spacer" />
 
       <div className="tools">
+        <Menu
+          label={CHANNEL_LABEL[s.display.channel] === 'RGB' ? '显示' : CHANNEL_LABEL[s.display.channel]}
+          icon="layers"
+          className={s.display.channel !== 'rgb' ? 'on' : ''}
+          items={[
+            { section: '通道（C 切换）' },
+            ...(Object.keys(CHANNEL_LABEL) as DisplaySettings['channel'][]).map((c) => ({
+              label: CHANNEL_LABEL[c],
+              checked: s.display.channel === c,
+              onClick: () => s.setDisplay({ channel: c })
+            })),
+            { section: '透明区域背景' },
+            ...(Object.keys(BG_LABEL) as DisplaySettings['background'][]).map((b) => ({
+              label: BG_LABEL[b],
+              checked: s.display.background === b,
+              onClick: () => s.setDisplay({ background: b })
+            }))
+          ]}
+        />
+        <button className={s.inspectorOn ? 'on' : ''} onClick={() => s.setInspectorOn(!s.inspectorOn)} disabled={n === 0} title="像素检查：悬停查看同一位置在每一路的像素值和放大镜（P）" data-testid="inspector-toggle">
+          <Icon name="pipette" />
+          取色
+        </button>
+        <button className={s.infoOpen ? 'on' : ''} onClick={() => s.setInfoOpen(!s.infoOpen)} disabled={s.tracks.length === 0} title="文件信息、EXIF、生成参数和直方图（N）" data-testid="info-toggle">
+          <Icon name="info" />
+          信息
+        </button>
         <button className={s.metricsOpen ? 'on' : ''} onClick={() => s.setMetricsOpen(!s.metricsOpen)} title="PSNR / SSIM / ΔE（I）" data-testid="metrics-toggle">
           <Icon name="chart" />
           指标
@@ -192,10 +254,22 @@ export function Toolbar({
         </button>
       </div>
 
-      <button className="primary" onClick={onImport}>
-        <Icon name="upload" />
-        导入
-      </button>
+      <div className="split">
+        <button className="primary" onClick={onImport} title="导入文件（Ctrl/⌘ + O），也可以直接拖入窗口">
+          <Icon name="upload" />
+          导入
+        </button>
+        <Menu
+          label=""
+          icon="chevron"
+          className="primary"
+          items={[
+            { label: '选择文件…', hint: 'Ctrl/⌘ + O', onClick: onImport },
+            { label: '从剪贴板粘贴', hint: 'Ctrl/⌘ + V', onClick: () => void importClipboard() },
+            { label: '从网址导入…', onClick: onImportUrl }
+          ]}
+        />
+      </div>
     </header>
   )
 }

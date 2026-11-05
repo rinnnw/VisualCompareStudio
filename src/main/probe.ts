@@ -1,6 +1,15 @@
 import type { PreparePlan, ProbeInfo } from '../shared/media-types'
 
-const IMAGE_CODECS = new Set(['png', 'mjpeg', 'jpeg', 'webp', 'bmp', 'gif', 'tiff', 'jpegls', 'jpeg2000', 'av1_image'])
+const IMAGE_CODECS = new Set([
+  'png', 'mjpeg', 'jpeg', 'webp', 'bmp', 'gif', 'tiff', 'jpegls', 'jpeg2000', 'exr', 'psd', 'dpx', 'qoi', 'hdr',
+  'sgi', 'pcx', 'sunrast', 'targa', 'xbm', 'xpm', 'pam', 'pbm', 'pgm', 'ppm', 'pfm', 'phm', 'dds', 'jpegxl'
+])
+/** Still-image codecs Chromium displays natively; anything else is converted to PNG. */
+const BROWSER_IMAGE_CODECS = new Set(['png', 'mjpeg', 'jpeg', 'webp', 'gif', 'bmp'])
+/** Extensions loaded directly without probing (ffmpeg can't read these, Chromium can). */
+export const DIRECT_IMAGE_EXT = /\.(svg|avif|ico)$/i
+/** HEIF family: decoded with libheif (ffmpeg 7.0 has no HEIF demuxer). */
+export const HEIF_EXT = /\.(heic|heif|hif)$/i
 const IMAGE_DEMUXERS = /(_pipe|image2|gif)/
 
 /** Parses the stderr of `ffmpeg -hide_banner -i <file>`. Pure, so it can be unit-tested. */
@@ -49,8 +58,7 @@ export function parseProbe(stderr: string): ProbeInfo {
     const pix = parts[1] ? /^(\w+)(?:\((.*)\))?/.exec(parts[1]) : null
     if (pix) {
       info.pixFmt = pix[1]
-      const bits = /p(\d{2})(?:le|be)$/.exec(pix[1])
-      if (bits) info.bitDepth = Number(bits[1])
+      info.bitDepth = bitDepthOf(pix[1])
       for (const tok of (pix[2] ?? '').split(/[,\s]+/).filter(Boolean)) {
         if (tok === 'tv' || tok === 'pc') info.colorRange = tok
         else if (!info.colorSpace) {
@@ -77,6 +85,42 @@ export function parseProbe(stderr: string): ProbeInfo {
     (IMAGE_DEMUXERS.test(container) || IMAGE_CODECS.has(info.videoCodec ?? '')) &&
     duration <= 0.05
   return info
+}
+
+/** Bits per component from an ffmpeg pixel format name (yuv420p10le → 10, rgb48be → 16, gbrapf32le → 32). */
+export function bitDepthOf(pixFmt: string): number {
+  const float = /f(16|32)(?:le|be)?$/.exec(pixFmt)
+  if (float) return Number(float[1])
+  const per = /p(\d{2})(?:le|be)$/.exec(pixFmt)
+  if (per) return Number(per[1])
+  const packed = /(?:rgb|bgr)a?(48|64)(?:le|be)?$/.exec(pixFmt)
+  if (packed) return 16
+  if (/^(gray|ya)16/.test(pixFmt)) return 16
+  return 8
+}
+
+/** Whether a still image can be shown as-is, or must be converted to PNG first. */
+export function imagePlan(p: ProbeInfo): 'direct' | 'convert' {
+  return BROWSER_IMAGE_CODECS.has(p.videoCodec ?? '') ? 'direct' : 'convert'
+}
+
+/**
+ * Lossless conversion of a still image to PNG, keeping 16 bits per channel when the source has
+ * more than 8. HDR / linear formats (EXR, Radiance HDR, PFM) get the sRGB transfer applied so
+ * they look right instead of dark.
+ */
+export function imageConvertArgs(input: string, output: string, p: ProbeInfo): string[] {
+  const linear = ['exr', 'hdr', 'pfm', 'phm'].includes(p.videoCodec ?? '')
+  const deep = p.bitDepth > 8
+  return [
+    '-hide_banner', '-nostats', '-y',
+    ...(p.videoCodec === 'exr' ? ['-apply_trc', 'iec61966_2_1'] : []),
+    '-i', input,
+    ...(linear && p.videoCodec !== 'exr' ? ['-vf', 'zscale=tin=linear:t=iec61966-2-1'] : []),
+    '-frames:v', '1', '-update', '1',
+    '-pix_fmt', deep ? 'rgba64be' : 'rgba',
+    output
+  ]
 }
 
 const ISO_BMFF = /mov|mp4/

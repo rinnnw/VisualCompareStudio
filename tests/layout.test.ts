@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestGridShape, CELL_GAP, fitContain, gridShape, layoutCells } from '../src/renderer/src/core/layout'
+import { bestGridShape, CELL_GAP, fitContain, gridShape, layoutCells, nativeCanvasSize } from '../src/renderer/src/core/layout'
 
 describe('fitContain', () => {
   it('letterboxes a wide media in a square box', () => {
@@ -41,5 +41,19 @@ describe('gridShape / layoutCells', () => {
     expect(rects[2].x).toBe(0)
     expect(rects[2].y).toBeCloseTo((100 - CELL_GAP) / 2 + CELL_GAP)
     expect(rects[1].x + rects[1].w).toBeCloseTo(202)
+  })
+})
+
+describe('nativeCanvasSize', () => {
+  it('fits cells at 1:1 with gaps', () => {
+    expect(nativeCanvasSize(2, 1, 1920, 1080)).toEqual({ w: 3842, h: 1080, scale: 1 })
+  })
+  it('scales down huge layouts and keeps even sizes', () => {
+    const s = nativeCanvasSize(4, 4, 8000, 6000)
+    expect(s.w).toBeLessThanOrEqual(16384)
+    expect(s.w * s.h).toBeLessThanOrEqual(120e6)
+    expect(s.w % 2).toBe(0)
+    expect(s.h % 2).toBe(0)
+    expect(s.scale).toBeLessThan(1)
   })
 })

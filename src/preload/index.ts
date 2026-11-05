@@ -7,6 +7,9 @@ const api: VcsApi = {
   getPathForFile: (file) => webUtils.getPathForFile(file),
   prepareMedia: (path, opts) => ipcRenderer.invoke('media:prepare', path, opts),
   createProxy: (path) => ipcRenderer.invoke('media:proxy', path),
+  saveTemp: (data, name) => ipcRenderer.invoke('media:save-temp', data, name),
+  downloadUrl: (url) => ipcRenderer.invoke('media:download', url),
+  readHead: (path, maxBytes) => ipcRenderer.invoke('media:read-head', path, maxBytes),
   onJobProgress: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, p: JobProgress): void => cb(p)
     ipcRenderer.on('job:progress', listener)

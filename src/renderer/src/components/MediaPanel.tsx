@@ -10,7 +10,7 @@ import type { TrackMeta } from '../core/types'
 const formatBytes = (b: number): string =>
   b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`
 
-const PLAN_LABEL: Record<string, string> = { remux: '重封装', transcode: '已转码' }
+const PLAN_LABEL: Record<string, string> = { remux: '重封装', transcode: '已转码', convert: '已转换' }
 
 /** Small badges describing how faithfully the track is shown. */
 function TrackTags({ t }: { t: TrackMeta }): React.JSX.Element | null {
@@ -35,6 +35,13 @@ function TrackTags({ t }: { t: TrackMeta }): React.JSX.Element | null {
         ? { text: t.source.colorSpace.toUpperCase(), title: '文件标注的色彩矩阵' }
         : { text: '无色彩标签', title: '文件没有标注色彩空间，播放器会按分辨率猜测（标清 BT.601，高清 BT.709）', tone: 'warn' }
     )
+  }
+  if (t.kind === 'image') {
+    const fmt = (t.source.codec ?? t.source.container ?? '').replace('mjpeg', 'jpeg')
+    if (fmt && fmt !== 'image') tags.push({ text: fmt.toUpperCase(), title: '图片格式' })
+    if (t.source.bitDepth > 8) tags.push({ text: `${t.source.bitDepth} bit`, title: '每通道位深（显示时按 8 bit 渲染）' })
+    if (t.source.plan === 'convert')
+      tags.push({ text: '已转换', title: '浏览器不能直接显示这种格式，已无损转为 PNG（保留 16 bit）' })
   }
   if (!tags.length) return null
   return (
@@ -205,7 +212,10 @@ export function MediaPanel({ onImport }: { onImport: () => void }): React.JSX.El
           <dt>双击</dt><dd>放大单格 / 返回</dd>
           <dt>Ctrl/⌘ + 点两格</dt><dd>这两路进入滑块</dd>
           <dt>Esc</dt><dd>返回</dd>
+          <dt>P · N</dt><dd>取色（像素检查） · 文件信息</dd>
+          <dt>C</dt><dd>切换通道：RGB → R → G → B → Alpha → 亮度</dd>
           <dt>I · B</dt><dd>指标面板 · 盲测 / 揭晓 / 结束</dd>
+          <dt>Ctrl/⌘ + V</dt><dd>粘贴图片、文件或网址</dd>
           <dt>Ctrl/⌘ + S</dt><dd>保存项目</dd>
           <dt>Ctrl/⌘ + Shift + O</dt><dd>打开项目</dd>
           <dt>Ctrl/⌘ + E</dt><dd>导出</dd>

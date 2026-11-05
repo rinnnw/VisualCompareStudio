@@ -2,6 +2,10 @@ import { GLRenderer, type TexSource } from '../gl/renderer'
 import { buildScene, type SceneCell } from './scene'
 import { displayOrder } from './modes'
 import { exactRegistry, mediaRegistry } from './media'
+import { currentSource } from './pixels'
+import { nativeCanvasSize } from './layout'
+import { DEFAULT_VIEW } from './view'
+import { sourceSize } from '../gl/renderer'
 import type { SequentialDecoder } from './exact'
 import { isBlindHidden, masterFps, timelineDuration, useStore, type AppState } from '../store'
 import type { TrackMeta } from './types'
@@ -13,9 +17,32 @@ export interface ExportSize {
 
 const even = (n: number): number => Math.max(2, Math.round(n / 2) * 2)
 
+/**
+ * Layout at the sources' native resolution: same arrangement (rows × columns) as on screen, each
+ * cell as large as the biggest source shown, whole images (no zoom / pan).
+ */
+export function nativeLayout(s: AppState, stage: { w: number; h: number }): { size: ExportSize; state: AppState } | null {
+  const cells = buildScene(s, stage.w, stage.h)
+  if (!cells.length) return null
+  const cols = new Set(cells.map((c) => Math.round(c.rect.x))).size
+  const rows = new Set(cells.map((c) => Math.round(c.rect.y))).size
+  let cw = 0
+  let ch = 0
+  for (const id of new Set(cells.flatMap((c) => c.trackIds))) {
+    const t = s.tracks.find((x) => x.id === id)
+    if (!t) continue
+    cw = Math.max(cw, t.width)
+    ch = Math.max(ch, t.height)
+  }
+  const { w, h } = nativeCanvasSize(cols, rows, cw, ch)
+  return { size: { w, h }, state: { ...s, view: DEFAULT_VIEW, gridCols: cols, maximizedId: s.maximizedId } }
+}
+
 export function exportSizes(stage: { w: number; h: number }): { id: string; label: string; size: ExportSize }[] {
   const dpr = window.devicePixelRatio || 1
+  const native = nativeLayout(useStore.getState(), stage)
   return [
+    ...(native ? [{ id: 'native', label: `原始分辨率（${native.size.w}×${native.size.h}）`, size: native.size }] : []),
     { id: 'window', label: `当前窗口（${even(stage.w * dpr)}×${even(stage.h * dpr)}）`, size: { w: even(stage.w * dpr), h: even(stage.h * dpr) } },
     { id: '720', label: '1280×720', size: { w: 1280, h: 720 } },
     { id: '1080', label: '1920×1080', size: { w: 1920, h: 1080 } },
@@ -95,26 +122,68 @@ function download(blob: Blob, name: string): void {
 
 const stamp = (): string => new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)
 
-/** Saves what the viewer shows right now (at device resolution), with labels. Returns the saved path or file name. */
-export async function exportScreenshot(withLabels: boolean): Promise<string | null> {
+/**
+ * Saves a PNG with labels: either what the viewer shows (screen resolution, current zoom), or the
+ * whole comparison at the sources' native resolution. Returns the saved path or file name.
+ */
+export async function exportScreenshot(withLabels: boolean, native = false, stageSize?: { w: number; h: number }): Promise<string | null> {
   const stage = document.querySelector<HTMLCanvasElement>('.viewer-canvas')
   if (!stage) return null
   const s = useStore.getState()
-  const canvas = document.createElement('canvas')
-  canvas.width = stage.width
-  canvas.height = stage.height
-  const ctx = canvas.getContext('2d')!
-  ctx.drawImage(stage, 0, 0)
-  if (withLabels) {
-    const dpr = stage.width / stage.clientWidth
-    const cells = buildScene(s, stage.clientWidth, stage.clientHeight).map((c) => scaleCell(c, dpr))
-    drawLabels(ctx, cells, s, dpr)
+  let canvas: HTMLCanvasElement
+  if (native) {
+    const layout = nativeLayout(s, stageSize ?? { w: stage.clientWidth, h: stage.clientHeight })
+    if (!layout) return null
+    canvas = renderStill(layout.state, layout.size, withLabels)
+  } else {
+    canvas = document.createElement('canvas')
+    canvas.width = stage.width
+    canvas.height = stage.height
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(stage, 0, 0)
+    if (withLabels) {
+      const dpr = stage.width / stage.clientWidth
+      const cells = buildScene(s, stage.clientWidth, stage.clientHeight).map((c) => scaleCell(c, dpr))
+      drawLabels(ctx, cells, s, dpr)
+    }
   }
   const blob = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), 'image/png'))
   const name = `对比截图-${stamp()}.png`
   if (window.vcs) return window.vcs.saveFile(await blob.arrayBuffer(), name, [{ name: 'PNG 图片', extensions: ['png'] }])
   download(blob, name)
   return name
+}
+
+/** Renders the current frame of every track offscreen at `size` (exact frames when paused). */
+function renderStill(s: AppState, size: ExportSize, withLabels: boolean): HTMLCanvasElement {
+  const glCanvas = document.createElement('canvas')
+  glCanvas.width = size.w
+  glCanvas.height = size.h
+  const renderer = new GLRenderer(glCanvas)
+  try {
+    const cells = buildScene(s, size.w, size.h)
+    const sources = new Map<string, TexSource>()
+    for (const t of s.tracks) {
+      const src = currentSource(t.id)
+      if (src && sourceSize(src).w) sources.set(t.id, src)
+    }
+    renderer.render({ cells, sliderPos: s.sliderPos, diff: s.diff, display: s.display }, sources, 1)
+    const out = document.createElement('canvas')
+    out.width = size.w
+    out.height = size.h
+    const ctx = out.getContext('2d')!
+    ctx.drawImage(glCanvas, 0, 0)
+    if (withLabels) drawLabels(ctx, cells, s, labelScale(cells))
+    return out
+  } finally {
+    renderer.dispose()
+  }
+}
+
+/** Label size relative to the cells: readable on a 4K export without dwarfing a small one. */
+function labelScale(cells: SceneCell[]): number {
+  const h = Math.min(...cells.map((c) => c.rect.h))
+  return Math.max(1, Math.min(4, h / 700))
 }
 
 function scaleCell(c: SceneCell, k: number): SceneCell {
@@ -138,6 +207,8 @@ async function seekElement(v: HTMLVideoElement, t: number): Promise<void> {
 
 export interface VideoExportOptions {
   size: ExportSize
+  /** Use the native-resolution layout (whole frames, no zoom) instead of the current view. */
+  native?: { state: AppState }
   withLabels: boolean
   onProgress: (done: number, total: number) => void
   signal: AbortSignal
@@ -147,9 +218,8 @@ export interface VideoExportOptions {
 export async function exportVideo(opts: VideoExportOptions): Promise<string | null> {
   const vcs = window.vcs
   if (!vcs) throw new Error('导出视频需要桌面版')
-  const s0 = useStore.getState()
-  s0.setPlaying(false)
-  const s = useStore.getState()
+  useStore.getState().setPlaying(false)
+  const s = opts.native ? { ...useStore.getState(), ...opts.native.state, time: useStore.getState().time } : useStore.getState()
   const fps = masterFps(s)
   const duration = timelineDuration(s)
   const total = Math.max(1, Math.round(duration * fps))
@@ -206,9 +276,9 @@ export async function exportVideo(opts: VideoExportOptions): Promise<string | nu
         }
       }
       for (const tr of tracks) renderer.markDirty(tr.id)
-      renderer.render({ cells, sliderPos: s.sliderPos, diff: s.diff }, sources, 1)
+      renderer.render({ cells, sliderPos: s.sliderPos, diff: s.diff, display: s.display }, sources, 1)
       ctx.drawImage(glCanvas, 0, 0)
-      if (opts.withLabels) drawLabels(ctx, cells, s, Math.max(1, h / 900))
+      if (opts.withLabels) drawLabels(ctx, cells, s, labelScale(cells))
       for (const f of frames) f.close()
       const data = ctx.getImageData(0, 0, w, h).data
       await vcs.exportFrame(started.exportId, data.buffer)

@@ -32,7 +32,7 @@ export interface SourceInfo {
   container: string | null
   codec: string | null
   /** How the file was made playable: browser = loaded directly by the browser without ffmpeg. */
-  plan: 'browser' | 'direct' | 'remux' | 'transcode'
+  plan: 'browser' | 'direct' | 'remux' | 'transcode' | 'convert'
   colorSpace: string | null
   bitDepth: number
   hasAudio: boolean
@@ -50,6 +50,13 @@ export interface DiffSettings {
   threshold: number
   /** Heatmap opacity over the dimmed target image (0–1). */
   opacity: number
+}
+
+export interface DisplaySettings {
+  /** Show all channels, a single one (as grey), alpha, or luma. */
+  channel: 'rgb' | 'r' | 'g' | 'b' | 'a' | 'luma'
+  /** What shows through transparent pixels. */
+  background: 'checker' | 'black' | 'white'
 }
 
 /** Shared camera: `zoom` is relative to "fit"; (cx, cy) is the content point (0–1) at each cell's centre. */

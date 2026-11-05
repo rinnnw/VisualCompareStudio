@@ -4,6 +4,7 @@ import { nextLabel } from './modes'
 import { estimateFps } from './time'
 import { ExactDecoder } from './exact'
 import { fileSource, urlSource, type ByteSource } from './source'
+import { forgetInfo } from './info'
 
 export type MediaElement = HTMLVideoElement | HTMLImageElement
 
@@ -14,11 +15,13 @@ export type MediaElement = HTMLVideoElement | HTMLImageElement
 export const mediaRegistry = new Map<string, MediaElement>()
 /** Frame-exact decoders, for videos whose container we can parse. */
 export const exactRegistry = new Map<string, ExactDecoder>()
+/** Original files in the browser build (no path on disk), for reading metadata. */
+export const fileRegistry = new Map<string, Blob>()
 /** Low-resolution proxies used for playback when many videos are active. */
 export const proxyRegistry = new Map<string, HTMLVideoElement>()
 
 const VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv|ogv|avi|mxf|ts|m2ts|mts|flv|wmv|y4m)$/i
-const IMAGE_EXT = /\.(png|jpe?g|webp|gif|bmp|avif|svg|tiff?)$/i
+const IMAGE_EXT = /\.(png|jpe?g|webp|gif|bmp|avif|svg|ico|tiff?|heic|heif|exr|psd|dpx|jp2|j2k|qoi|hdr|tga|pfm)$/i
 const ISO_BMFF_EXT = /\.(mp4|m4v|mov)$/i
 
 export function detectKind(file: { name: string; type: string }): MediaKind | null {
@@ -160,7 +163,8 @@ const browserSource = (name: string): SourceInfo => ({
 
 function sourceFromPrepared(p: PreparedMedia): SourceInfo {
   return {
-    container: p.probe.container.split(',')[0] || null,
+    // ffmpeg demuxer names → plain format names ("png_pipe" → "png", "mov,mp4,…" → "mov")
+    container: p.probe.container.split(',')[0].replace(/_pipe$|^image2$/, '') || null,
     codec: p.probe.videoCodec,
     plan: p.plan,
     colorSpace: p.probe.colorSpace,
@@ -226,7 +230,10 @@ export async function loadSources(inputs: SourceInput[], existing: TrackMeta[]):
   // Load in parallel (ffmpeg jobs and decoders work concurrently), but keep the input order.
   const results = await Promise.allSettled(
     inputs.map(async (input): Promise<Loaded> => {
-      const path = input.path ?? (input.file && window.vcs ? window.vcs.getPathForFile(input.file) : '')
+      let path = input.path ?? (input.file && window.vcs ? window.vcs.getPathForFile(input.file) : '')
+      // Pasted / browser-dragged data has no file on disk: store it so ffmpeg can read it and
+      // projects can refer to it.
+      if (!path && input.file && window.vcs) path = await window.vcs.saveTemp(await input.file.arrayBuffer(), input.name)
       if (path && window.vcs) return loadViaElectron(path)
       if (input.file) return loadViaBrowser(input.file)
       throw new Error('找不到文件')
@@ -240,6 +247,8 @@ export async function loadSources(inputs: SourceInput[], existing: TrackMeta[]):
     }
     const l = r.value
     const id = newId()
+    const file = inputs[i].file
+    if (!l.path && file) fileRegistry.set(id, file)
     const width = l.el instanceof HTMLVideoElement ? l.el.videoWidth : l.el.naturalWidth
     const height = l.el instanceof HTMLVideoElement ? l.el.videoHeight : l.el.naturalHeight
     let fps = 30
@@ -289,6 +298,8 @@ export async function loadSources(inputs: SourceInput[], existing: TrackMeta[]):
 }
 
 export function disposeMedia(id: string): void {
+  fileRegistry.delete(id)
+  forgetInfo(id)
   exactRegistry.get(id)?.close()
   exactRegistry.delete(id)
   for (const reg of [mediaRegistry, proxyRegistry] as Map<string, MediaElement>[]) {
@@ -302,4 +313,24 @@ export function disposeMedia(id: string): void {
       el.load()
     }
   }
+}
+
+/** Names a pasted file that came without one (screenshots in the clipboard are all "image.png"). */
+export function pastedName(file: File, index: number): string {
+  const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '')
+  const ext = /\.[^.]+$/.exec(file.name)?.[0] ?? `.${file.type.split('/')[1] ?? 'png'}`
+  return !file.name || /^image\.(png|jpe?g|webp|gif)$/i.test(file.name) ? `粘贴-${stamp}${index ? `-${index + 1}` : ''}${ext}` : file.name
+}
+
+/** Downloads a URL (Electron: main process, no CORS limits; web: fetch, needs CORS) into a source. */
+export async function sourceFromUrl(url: string): Promise<SourceInput> {
+  if (window.vcs) {
+    const { path, name } = await window.vcs.downloadUrl(url)
+    return { name, path }
+  }
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const blob = await res.blob()
+  const name = decodeURIComponent(new URL(url).pathname.split('/').pop() || 'download')
+  return { name, file: new File([blob], name, { type: blob.type }) }
 }

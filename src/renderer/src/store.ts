@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { activeTracks, availableModes, effectiveReference, MAX_TRACKS, shuffled } from './core/modes'
-import type { DiffSettings, TrackMeta, ViewMode, ViewState } from './core/types'
+import type { DiffSettings, DisplaySettings, TrackMeta, ViewMode, ViewState } from './core/types'
 import type { MetricResult } from './core/metrics'
 import { DEFAULT_VIEW } from './core/view'
 
@@ -22,6 +22,7 @@ export interface AppState {
   view: ViewState
   sliderPos: number
   diff: DiffSettings
+  display: DisplaySettings
 
   playing: boolean
   time: number
@@ -41,6 +42,8 @@ export interface AppState {
   /** Blind test: tracks shown in a shuffled order with names hidden until revealed. */
   blind: { on: boolean; revealed: boolean; order: string[] }
   metricsOpen: boolean
+  inspectorOn: boolean
+  infoOpen: boolean
   /** Latest metrics per target track (vs the reference), or null while stale. */
   metrics: { results: Record<string, MetricResult>; referenceId: string; width: number; height: number; frame: number } | null
   ssimGridOn: boolean
@@ -63,6 +66,7 @@ export interface AppState {
   resetView: () => void
   setSliderPos: (pos: number) => void
   setDiff: (patch: Partial<DiffSettings>) => void
+  setDisplay: (patch: Partial<DisplaySettings>) => void
 
   togglePlay: () => void
   setPlaying: (playing: boolean) => void
@@ -78,6 +82,8 @@ export interface AppState {
   revealBlind: () => void
   stopBlind: () => void
   setMetricsOpen: (open: boolean) => void
+  setInspectorOn: (on: boolean) => void
+  setInfoOpen: (open: boolean) => void
   setMetrics: (m: AppState['metrics']) => void
   setSsimGridOn: (on: boolean) => void
   setUseProxies: (on: boolean) => void
@@ -123,6 +129,7 @@ export const useStore = create<AppState>()((set, get) => ({
   view: DEFAULT_VIEW,
   sliderPos: 0.5,
   diff: { metric: 'perceptual', amp: 5, threshold: 0.02, opacity: 1 },
+  display: { channel: 'rgb', background: 'checker' },
 
   playing: false,
   time: 0,
@@ -137,6 +144,8 @@ export const useStore = create<AppState>()((set, get) => ({
   useProxies: false,
   blind: { on: false, revealed: false, order: [] },
   metricsOpen: false,
+  inspectorOn: false,
+  infoOpen: false,
   metrics: null,
   ssimGridOn: false,
 
@@ -218,6 +227,7 @@ export const useStore = create<AppState>()((set, get) => ({
   resetView: () => set({ view: DEFAULT_VIEW }),
   setSliderPos: (pos) => set({ sliderPos: Math.min(1, Math.max(0, pos)) }),
   setDiff: (patch) => set((s) => ({ diff: { ...s.diff, ...patch } })),
+  setDisplay: (patch) => set((s) => ({ display: { ...s.display, ...patch } })),
 
   togglePlay: () => {
     const s = get()
@@ -249,6 +259,8 @@ export const useStore = create<AppState>()((set, get) => ({
   revealBlind: () => set((s) => ({ blind: { ...s.blind, revealed: true } })),
   stopBlind: () => set({ blind: { on: false, revealed: false, order: [] } }),
   setMetricsOpen: (metricsOpen) => set({ metricsOpen }),
+  setInspectorOn: (inspectorOn) => set({ inspectorOn }),
+  setInfoOpen: (infoOpen) => set({ infoOpen }),
   setMetrics: (metrics) => set({ metrics }),
   setSsimGridOn: (ssimGridOn) => set({ ssimGridOn }),
   setUseProxies: (useProxies) => set({ useProxies }),

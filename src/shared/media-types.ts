@@ -28,8 +28,9 @@ export interface ProbeInfo {
  * - direct: used as-is (ISO-BMFF container with a codec Chromium decodes)
  * - remux: video stream copied into MP4 untouched (pixels identical)
  * - transcode: re-encoded to near-lossless H.264 (pixels change slightly)
+ * - convert: still image the browser can't display (TIFF, HEIC, EXR, PSD…) decoded to PNG losslessly
  */
-export type PreparePlan = 'direct' | 'remux' | 'transcode'
+export type PreparePlan = 'direct' | 'remux' | 'transcode' | 'convert'
 
 export interface PreparedMedia {
   /** Original file on disk. */
@@ -88,6 +89,12 @@ export interface VcsApi {
   getPathForFile: (file: File) => string
   prepareMedia: (path: string, opts?: PrepareOptions) => Promise<PreparedMedia>
   createProxy: (path: string) => Promise<PreparedMedia>
+  /** Stores pasted / dropped data that has no file on disk, so it can be prepared and saved in projects. */
+  saveTemp: (data: ArrayBuffer, name: string) => Promise<string>
+  /** First `maxBytes` of a file the user opened (for EXIF / ICC / PNG text metadata). */
+  readHead: (path: string, maxBytes: number) => Promise<ArrayBuffer>
+  /** Downloads an http(s) URL into the cache; resolves with the local path and a display name. */
+  downloadUrl: (url: string) => Promise<{ path: string; name: string }>
   onJobProgress: (cb: (p: JobProgress) => void) => () => void
   saveProject: (project: ProjectFile, suggestedName: string) => Promise<string | null>
   openProject: () => Promise<{ path: string; project: ProjectFile } | null>

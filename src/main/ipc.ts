@@ -12,6 +12,9 @@ export function registerIpc(media: MediaService, exporter: ExportManager): void 
 
   ipcMain.handle('media:prepare', (_e, path: string, opts?: PrepareOptions) => media.prepare(String(path), opts ?? {}))
   ipcMain.handle('media:proxy', (_e, path: string) => media.createProxy(String(path)))
+  ipcMain.handle('media:save-temp', (_e, data: ArrayBuffer, name: string) => media.saveTemp(data, String(name)))
+  ipcMain.handle('media:read-head', (_e, path: string, maxBytes: number) => media.readHead(String(path), Number(maxBytes)))
+  ipcMain.handle('media:download', (_e, url: string) => media.download(String(url)))
 
   ipcMain.handle('project:save', async (e, project: ProjectFile, suggestedName: string) => {
     const w = win(e)

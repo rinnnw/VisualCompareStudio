@@ -10,6 +10,9 @@ import { activeTracks, displayOrder, resolveMode, effectiveReference } from '../
 import type { MetricResult } from '../core/metrics'
 import { panBy, zoomAt } from '../core/view'
 import { DiffPanel } from './DiffPanel'
+import { Inspector, type Hover } from './Inspector'
+import { uvAt } from '../core/inspect'
+import { CHANNEL_LABEL } from './Toolbar'
 import { MetricsPanel } from './MetricsPanel'
 import { EmptyState } from './EmptyState'
 import type { TrackMeta } from '../core/types'
@@ -28,6 +31,8 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [glError, setGlError] = useState<string | null>(null)
   const dragRef = useRef<Drag | null>(null)
+  const [hover, setHover] = useState<Hover | null>(null)
+  const inspectorOn = useStore((s) => s.inspectorOn)
 
   const tracks = useStore((s) => s.tracks)
   const mode = useStore((s) => s.mode)
@@ -39,6 +44,7 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
   const selection = useStore((s) => s.selection)
   const sliderPos = useStore((s) => s.sliderPos)
   const blind = useStore((s) => s.blind)
+  const display = useStore((s) => s.display)
 
   const sceneInputs = { tracks, mode, referenceId, pair, maximizedId, gridCols, view, blind }
   const cells = useMemo(
@@ -128,7 +134,7 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
         else if (s.playing) sources.set(t.id, playbackElement(s, t.id) ?? el)
         else sources.set(t.id, exact.frameFor(t.id) ?? el)
       }
-      renderer.render({ cells: scene, sliderPos: s.sliderPos, diff: s.diff }, sources, dpr)
+      renderer.render({ cells: scene, sliderPos: s.sliderPos, diff: s.diff, display: s.display }, sources, dpr)
     }
     raf = requestAnimationFrame(loop)
     return () => {
@@ -194,7 +200,8 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
       // Cursor feedback near the slider divider
       const cell = cellAt(cells, x, y)
       const near = cell?.kind === 'slider' && Math.abs(x - (cell.rect.x + cell.rect.w * sliderPos)) <= SLIDER_GRAB_PX
-      wrapRef.current!.style.cursor = near ? 'ew-resize' : cells.length ? 'grab' : 'default'
+      wrapRef.current!.style.cursor = near ? 'ew-resize' : !cells.length ? 'default' : inspectorOn ? 'crosshair' : 'grab'
+      if (inspectorOn) setHover(cell ? uvAt(cell.media, x, y) : null)
       return
     }
     const s = useStore.getState()
@@ -248,6 +255,7 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={() => (dragRef.current = null)}
+        onPointerLeave={() => setHover(null)}
         onDoubleClick={onDoubleClick}
         data-testid="viewer"
       >
@@ -265,9 +273,26 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
             grid={ssimGrid}
           />
         ))}
+        {inspectorOn && !dragRef.current && (
+          <Inspector
+            cells={cells}
+            hover={hover}
+            byId={byId}
+            order={displayOrder(sceneInputs)}
+            refId={ref}
+            blindHidden={!!blindInfo?.hidden}
+            blindPos={blindInfo?.pos ?? null}
+          />
+        )}
         {!hasTracks && <EmptyState onImport={onImport} hasHidden={tracks.length > 0} />}
         {glError && <div className="viewer-error">无法初始化 WebGL2：{glError}</div>}
       </div>
+      {display.channel !== 'rgb' && hasTracks && (
+        <div className="channel-badge">
+          正在查看：{CHANNEL_LABEL[display.channel]}
+          <button onClick={() => useStore.getState().setDisplay({ channel: 'rgb' })}>恢复 RGB</button>
+        </div>
+      )}
       {resolved === 'difference' && hasTracks && <DiffPanel />}
       <MetricsPanel />
     </div>

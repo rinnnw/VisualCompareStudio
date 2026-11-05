@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { choosePlan, ffmpegArgs, parseProbe, parseProgressTime } from '../src/main/probe'
+import { bitDepthOf, choosePlan, ffmpegArgs, imageConvertArgs, imagePlan, parseProbe, parseProgressTime } from '../src/main/probe'
 
 const WEBM = `Input #0, matroska,webm, from 'A_1080p.webm':
   Metadata:
@@ -110,5 +110,46 @@ describe('parseProgressTime', () => {
   it('takes the last out_time in a chunk', () => {
     expect(parseProgressTime('frame=10\nout_time_us=1000000\nprogress=continue\nout_time_us=2500000\n')).toBe(2.5)
     expect(parseProgressTime('progress=end')).toBeNull()
+  })
+})
+
+describe('still images', () => {
+  const TIFF16 = `Input #0, tiff_pipe, from 'scan.tif':
+  Duration: N/A, bitrate: N/A
+  Stream #0:0: Video: tiff, rgb48le, 4000x3000, 25 fps, 25 tbr, 25 tbn`
+  const EXR = `Input #0, exr_pipe, from 'render.exr':
+  Duration: N/A, bitrate: N/A
+  Stream #0:0: Video: exr, gbrapf32le(linear), 1920x1080, 25 fps, 25 tbr, 25 tbn`
+  const JPEG = `Input #0, jpeg_pipe, from 'photo.jpg':
+  Duration: N/A, bitrate: N/A
+  Stream #0:0: Video: mjpeg (Baseline), yuvj420p(pc, bt470bg/unknown/unknown), 4032x3024, 25 fps, 25 tbr, 25 tbn`
+
+  it('detects images and their bit depth', () => {
+    expect(parseProbe(TIFF16)).toMatchObject({ isImage: true, videoCodec: 'tiff', bitDepth: 16, width: 4000 })
+    expect(parseProbe(EXR)).toMatchObject({ isImage: true, videoCodec: 'exr', bitDepth: 32 })
+    expect(parseProbe(JPEG)).toMatchObject({ isImage: true, videoCodec: 'mjpeg', bitDepth: 8 })
+  })
+
+  it('shows browser formats directly and converts the rest', () => {
+    expect(imagePlan(parseProbe(JPEG))).toBe('direct')
+    expect(imagePlan(parseProbe(TIFF16))).toBe('convert')
+    expect(imagePlan(parseProbe(EXR))).toBe('convert')
+  })
+
+  it('keeps 16 bits and linearises EXR when converting', () => {
+    const tiff = imageConvertArgs('a.tif', 'a.png', parseProbe(TIFF16)).join(' ')
+    expect(tiff).toContain('-pix_fmt rgba64be')
+    const exr = imageConvertArgs('a.exr', 'a.png', parseProbe(EXR)).join(' ')
+    expect(exr).toContain('-apply_trc iec61966_2_1 -i a.exr')
+    expect(imageConvertArgs('a.jpg', 'a.png', parseProbe(JPEG)).join(' ')).toContain('-pix_fmt rgba ')
+  })
+
+  it('maps pixel formats to bits per component', () => {
+    expect(bitDepthOf('yuv420p')).toBe(8)
+    expect(bitDepthOf('yuv420p10le')).toBe(10)
+    expect(bitDepthOf('rgb48be')).toBe(16)
+    expect(bitDepthOf('rgba64le')).toBe(16)
+    expect(bitDepthOf('gray16be')).toBe(16)
+    expect(bitDepthOf('gbrapf32le')).toBe(32)
   })
 })

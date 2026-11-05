@@ -1,5 +1,5 @@
 import { FRAG_DIFF, FRAG_SINGLE, FRAG_SLIDER, VERT } from './shaders'
-import type { Cell, DiffSettings, Rect } from '../core/types'
+import type { Cell, DiffSettings, DisplaySettings, Rect } from '../core/types'
 
 /** Anything that can be uploaded as a frame: a playing / paused element or a decoded VideoFrame. */
 export type TexSource = HTMLVideoElement | HTMLImageElement | VideoFrame
@@ -31,7 +31,11 @@ export interface FrameParams {
   cells: DrawCell[]
   sliderPos: number
   diff: DiffSettings
+  display: DisplaySettings
 }
+
+const CHANNELS: DisplaySettings['channel'][] = ['rgb', 'r', 'g', 'b', 'a', 'luma']
+const BACKGROUNDS: DisplaySettings['background'][] = ['checker', 'black', 'white']
 
 const GAP_COLOR: [number, number, number] = [0.09, 0.09, 0.1]
 
@@ -53,7 +57,7 @@ export class GLRenderer {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
 
-    const uniforms = ['u_rect', 'u_canvas', 'u_tex0', 'u_tex1', 'u_split', 'u_metric', 'u_amp', 'u_threshold', 'u_opacity']
+    const uniforms = ['u_rect', 'u_canvas', 'u_tex0', 'u_tex1', 'u_split', 'u_metric', 'u_amp', 'u_threshold', 'u_opacity', 'u_channel', 'u_bg', 'u_checker']
     this.programs = {
       single: this.makeProgram(VERT, FRAG_SINGLE, uniforms),
       slider: this.makeProgram(VERT, FRAG_SLIDER, uniforms),
@@ -187,6 +191,9 @@ export class GLRenderer {
       const m = cell.media
       gl.uniform4f(loc.u_rect, m.x * dpr, m.y * dpr, m.w * dpr, m.h * dpr)
       gl.uniform2f(loc.u_canvas, W, H)
+      gl.uniform1i(loc.u_channel, CHANNELS.indexOf(frame.display.channel))
+      gl.uniform1i(loc.u_bg, BACKGROUNDS.indexOf(frame.display.background))
+      gl.uniform1f(loc.u_checker, 8 * dpr)
       entries.forEach((e, i) => {
         this.bindTexture(i, e!, m.w * dpr)
         gl.uniform1i(i === 0 ? loc.u_tex0 : loc.u_tex1, i)

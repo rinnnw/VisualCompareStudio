@@ -21,3 +21,19 @@ export function analysisSize(w: number, h: number, maxPixels = 1920 * 1080): { w
   const scale = Math.min(1, Math.sqrt(maxPixels / Math.max(1, w * h)))
   return { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)) }
 }
+
+let patchCanvas: OffscreenCanvas | null = null
+
+/**
+ * Reads the (2r+1)² source pixels centred on (cx, cy) at native resolution. Pixels outside the
+ * image come back fully transparent (alpha 0).
+ */
+export function samplePatch(src: TexSource, cx: number, cy: number, r: number): ImageData {
+  const n = 2 * r + 1
+  if (!patchCanvas || patchCanvas.width !== n) patchCanvas = new OffscreenCanvas(n, n)
+  const ctx = patchCanvas.getContext('2d', { willReadFrequently: true })!
+  ctx.clearRect(0, 0, n, n)
+  ctx.imageSmoothingEnabled = false
+  ctx.drawImage(src as CanvasImageSource, cx - r, cy - r, n, n, 0, 0, n, n)
+  return ctx.getImageData(0, 0, n, n)
+}

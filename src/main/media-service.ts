@@ -1,15 +1,25 @@
-import { app, protocol } from 'electron'
+import { app, net, protocol } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
+import { createReadStream, createWriteStream } from 'node:fs'
+import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { Readable } from 'node:stream'
-import { choosePlan, ffmpegArgs, proxyArgs } from './probe'
+import { pipeline } from 'node:stream/promises'
+import { choosePlan, DIRECT_IMAGE_EXT, ffmpegArgs, HEIF_EXT, imageConvertArgs, imagePlan, proxyArgs } from './probe'
 import { probe, runFfmpeg } from './ffmpeg'
-import type { JobProgress, PrepareOptions, PreparedMedia } from '../shared/media-types'
+import type { JobProgress, PrepareOptions, PreparedMedia, ProbeInfo } from '../shared/media-types'
 
 export const MEDIA_SCHEME = 'vcs-media'
-const CACHE_VERSION = 'v1'
+const CACHE_VERSION = 'v2'
+const MAX_DOWNLOAD_BYTES = 4 * 1024 ** 3
+
+/** Probe result for images loaded straight by the browser (SVG, AVIF, ICO) without ffmpeg. */
+function browserImageProbe(): ProbeInfo {
+  return {
+    container: 'image', duration: 0, hasVideo: true, hasAudio: false, videoCodec: null, audioCodec: null, pixFmt: null,
+    width: 0, height: 0, fps: null, bitDepth: 8, colorRange: null, colorSpace: null, rotation: 0, isImage: true
+  }
+}
 const CACHE_MAX_AGE_MS = 7 * 24 * 3600 * 1000
 
 /** Must run before app `ready`: lets the renderer stream (with Range requests) from our scheme. */
@@ -33,6 +43,8 @@ export class MediaService {
   private allowed = new Map<string, string>() // token -> absolute path
   private byPath = new Map<string, string>() // absolute path -> token
   private inflight = new Map<string, Promise<PreparedMedia>>()
+  /** Original files the user opened (or we stored for them); only these can be read raw. */
+  private originals = new Set<string>()
   private cacheDir = join(app.getPath('userData'), 'media-cache')
 
   constructor(private emitProgress: (p: JobProgress) => void) {}
@@ -66,10 +78,27 @@ export class MediaService {
 
   private async doPrepare(path: string, opts: PrepareOptions): Promise<PreparedMedia> {
     const st = await stat(path)
+    this.originals.add(path)
+    if (DIRECT_IMAGE_EXT.test(path)) {
+      return { path, playPath: path, url: this.urlFor(path), size: st.size, plan: 'direct', probe: browserImageProbe() }
+    }
+    if (HEIF_EXT.test(path)) {
+      const out = await this.cached(path, st, 'heif-png', async (tmp) => {
+        // Loaded lazily: the wasm decoder is only needed for HEIF files.
+        const { default: convert } = await import('heic-convert')
+        await writeFile(tmp, Buffer.from(await convert({ buffer: await readFile(path), format: 'PNG' })))
+      }, '.png')
+      const info = await probe(out)
+      return { path, playPath: out, url: this.urlFor(out), size: st.size, plan: 'convert', probe: { ...info, container: 'heif', videoCodec: 'hevc' } }
+    }
     const info = await probe(path)
     if (!info.hasVideo) throw new Error('文件中没有视频或图像')
     if (info.isImage) {
-      return { path, playPath: path, url: this.urlFor(path), size: st.size, plan: 'direct', probe: info }
+      if (imagePlan(info) === 'direct') {
+        return { path, playPath: path, url: this.urlFor(path), size: st.size, plan: 'direct', probe: info }
+      }
+      const out = await this.cached(path, st, 'image-png', (tmp) => runFfmpeg(imageConvertArgs(path, tmp, info), { duration: 0 }), '.png')
+      return { path, playPath: out, url: this.urlFor(out), size: st.size, plan: 'convert', probe: info }
     }
     const plan = choosePlan(info, opts.forceTranscode)
     if (plan === 'direct') {
@@ -100,21 +129,82 @@ export class MediaService {
     return { path, playPath: out, url: this.urlFor(out), size: st.size, plan: 'transcode', probe: info }
   }
 
+  /** First bytes of an opened file (metadata: EXIF, ICC, PNG text chunks). */
+  async readHead(path: string, maxBytes: number): Promise<ArrayBuffer> {
+    if (!this.originals.has(path)) throw new Error('not an opened file')
+    const n = Math.max(0, Math.min(maxBytes, 8 << 20))
+    const fh = await open(path, 'r')
+    try {
+      const buf = Buffer.alloc(n)
+      const { bytesRead } = await fh.read(buf, 0, n, 0)
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + bytesRead)
+    } finally {
+      await fh.close()
+    }
+  }
+
+  /** Writes data that has no file on disk (clipboard, drag from a browser) into the cache. */
+  async saveTemp(data: ArrayBuffer, name: string): Promise<string> {
+    const buf = Buffer.from(data)
+    const hash = createHash('sha1').update(buf).digest('hex').slice(0, 16)
+    const dir = join(this.cacheDir, 'pasted')
+    await mkdir(dir, { recursive: true })
+    const out = join(dir, `${hash}-${safeName(name)}`)
+    await writeFile(out, buf)
+    return out
+  }
+
+  /** Downloads an http(s) URL into the cache (with progress), returning the local path. */
+  async download(url: string): Promise<{ path: string; name: string }> {
+    const u = new URL(url)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('只支持 http / https 网址')
+    const res = await net.fetch(u.toString(), { redirect: 'follow' })
+    if (!res.ok || !res.body) throw new Error(`下载失败：HTTP ${res.status}`)
+    const total = Number(res.headers.get('content-length') ?? 0)
+    if (total > MAX_DOWNLOAD_BYTES) throw new Error('文件太大（超过 4 GB）')
+    const type = res.headers.get('content-type') ?? ''
+    let name = decodeURIComponent(basename(u.pathname)) || 'download'
+    if (!extname(name)) name += extFromType(type)
+    const dir = join(this.cacheDir, 'downloads')
+    await mkdir(dir, { recursive: true })
+    const out = join(dir, `${createHash('sha1').update(url).digest('hex').slice(0, 12)}-${safeName(name)}`)
+    const tmp = `${out}.partial`
+    let received = 0
+    const jobId = `dl:${url}`
+    const reader = Readable.fromWeb(res.body as never)
+    reader.on('data', (chunk: Buffer) => {
+      received += chunk.length
+      if (received > MAX_DOWNLOAD_BYTES) reader.destroy(new Error('文件太大（超过 4 GB）'))
+      this.emitProgress({ jobId, progress: total ? received / total : -1, label: `下载 ${name}` })
+    })
+    try {
+      await pipeline(reader, createWriteStream(tmp))
+      await rename(tmp, out)
+    } catch (e) {
+      await rm(tmp, { force: true })
+      throw e
+    } finally {
+      this.emitProgress({ jobId, progress: 1, label: '' })
+    }
+    return { path: out, name }
+  }
+
   private async cached(
     path: string,
     st: { size: number; mtimeMs: number },
     kind: string,
-    produce: (tmpPath: string) => Promise<void>
+    produce: (tmpPath: string) => Promise<void>,
+    ext = '.mp4'
   ): Promise<string> {
     const hash = createHash('sha1').update(`${CACHE_VERSION}|${kind}|${path}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 20)
-    const out = join(this.cacheDir, `${hash}.mp4`)
+    const out = join(this.cacheDir, `${hash}${ext}`)
     try {
       await stat(out)
       return out
     } catch {
       // not cached yet
     }
-    const tmp = join(this.cacheDir, `${hash}.${process.pid}.partial.mp4`)
+    const tmp = join(this.cacheDir, `${hash}.${process.pid}.partial${ext}`)
     try {
       await produce(tmp)
       await rename(tmp, out)
@@ -131,7 +221,8 @@ export class MediaService {
       for (const name of await readdir(this.cacheDir)) {
         const p = join(this.cacheDir, name)
         const s = await stat(p)
-        if (name.includes('.partial.') || now - s.atimeMs > CACHE_MAX_AGE_MS) await rm(p, { force: true })
+        if (s.isDirectory()) continue
+        if (name.includes('.partial') || now - s.atimeMs > CACHE_MAX_AGE_MS) await rm(p, { force: true })
       }
     } catch {
       // best effort
@@ -176,6 +267,18 @@ export class MediaService {
     headers['Content-Range'] = `bytes ${start}-${end}/${size}`
     return new Response(stream(path, start, end), { status: 206, headers })
   }
+}
+
+function safeName(name: string): string {
+  return name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(-120) || 'file'
+}
+
+function extFromType(type: string): string {
+  const map: Record<string, string> = {
+    'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif',
+    'image/tiff': '.tiff', 'image/heic': '.heic', 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov'
+  }
+  return map[type.split(';')[0].trim()] ?? ''
 }
 
 function stream(path: string, start: number, end: number): ReadableStream<Uint8Array> {

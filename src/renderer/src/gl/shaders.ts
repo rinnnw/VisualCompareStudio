@@ -15,12 +15,44 @@ void main() {
 }
 `
 
+
+// Shared by every fragment shader: how a texel is presented (transparency background and
+// channel isolation). Textures are uploaded with straight (non-premultiplied) alpha.
+const PRESENT = /* glsl */ `
+uniform int u_channel;    // 0 RGB, 1 R, 2 G, 3 B, 4 alpha, 5 luma
+uniform int u_bg;         // 0 checkerboard, 1 black, 2 white
+uniform float u_checker;  // checker square size in device pixels
+
+vec3 background() {
+  if (u_bg == 1) return vec3(0.0);
+  if (u_bg == 2) return vec3(1.0);
+  vec2 c = floor(gl_FragCoord.xy / u_checker);
+  return mix(vec3(0.20), vec3(0.30), mod(c.x + c.y, 2.0));
+}
+
+vec3 composite(vec4 c) { return mix(background(), c.rgb, c.a); }
+
+float channelValue(vec4 c) {
+  if (u_channel == 4) return c.a;
+  vec3 rgb = composite(c);
+  if (u_channel == 1) return rgb.r;
+  if (u_channel == 2) return rgb.g;
+  if (u_channel == 3) return rgb.b;
+  return dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+}
+
+vec3 present(vec4 c) {
+  return u_channel == 0 ? composite(c) : vec3(channelValue(c));
+}
+`
+
 export const FRAG_SINGLE = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 v_uv;
 uniform sampler2D u_tex0;
 out vec4 o;
-void main() { o = vec4(texture(u_tex0, v_uv).rgb, 1.0); }
+${PRESENT}
+void main() { o = vec4(present(texture(u_tex0, v_uv)), 1.0); }
 `
 
 export const FRAG_SLIDER = /* glsl */ `#version 300 es
@@ -30,9 +62,10 @@ uniform sampler2D u_tex0; // left
 uniform sampler2D u_tex1; // right
 uniform float u_split;    // device-pixel x of the divider
 out vec4 o;
+${PRESENT}
 void main() {
-  vec3 c = gl_FragCoord.x < u_split ? texture(u_tex0, v_uv).rgb : texture(u_tex1, v_uv).rgb;
-  o = vec4(c, 1.0);
+  vec4 c = gl_FragCoord.x < u_split ? texture(u_tex0, v_uv) : texture(u_tex1, v_uv);
+  o = vec4(present(c), 1.0);
 }
 `
 
@@ -47,6 +80,7 @@ uniform float u_amp;
 uniform float u_threshold;
 uniform float u_opacity;
 out vec4 o;
+${PRESENT}
 
 const float PI = 3.14159265358979;
 const float TWO_PI = 6.28318530717959;
@@ -138,10 +172,15 @@ vec3 turbo(float x) {
 }
 
 void main() {
-  vec3 a = texture(u_tex0, v_uv).rgb;
-  vec3 b = texture(u_tex1, v_uv).rgb;
+  vec4 ta = texture(u_tex0, v_uv);
+  vec4 tb = texture(u_tex1, v_uv);
+  vec3 a = composite(ta);
+  vec3 b = composite(tb);
   float d;
-  if (u_metric == 0) {
+  if (u_channel != 0) {
+    // A single channel is selected: compare just that channel.
+    d = abs(channelValue(ta) - channelValue(tb));
+  } else if (u_metric == 0) {
     d = deltaE2000(srgbToLab(a), srgbToLab(b)) / 100.0;
   } else {
     vec3 diff = abs(a - b);

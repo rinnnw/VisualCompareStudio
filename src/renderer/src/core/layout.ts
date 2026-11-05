@@ -57,3 +57,23 @@ export function layoutCells(n: number, width: number, height: number, shape: Gri
   }
   return rects
 }
+
+/**
+ * Canvas size for a `cols`×`rows` layout whose cells are `cellW`×`cellH` (the largest source at
+ * 1:1), scaled down uniformly if it would exceed `maxDim` on a side or `maxPixels` in total.
+ * Dimensions are even (required by 4:2:0 video encoding).
+ */
+export function nativeCanvasSize(
+  cols: number,
+  rows: number,
+  cellW: number,
+  cellH: number,
+  maxDim = 16384,
+  maxPixels = 120e6
+): { w: number; h: number; scale: number } {
+  const w0 = cols * cellW + CELL_GAP * (cols - 1)
+  const h0 = rows * cellH + CELL_GAP * (rows - 1)
+  const scale = Math.min(1, maxDim / w0, maxDim / h0, Math.sqrt(maxPixels / (w0 * h0)))
+  const even = (n: number): number => Math.max(2, Math.floor(n / 2) * 2)
+  return { w: even(w0 * scale), h: even(h0 * scale), scale }
+}
