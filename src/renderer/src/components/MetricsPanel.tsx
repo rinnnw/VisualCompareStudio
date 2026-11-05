@@ -296,6 +296,12 @@ export function MetricsPanel(): React.JSX.Element | null {
           <input type="checkbox" checked={cols.niqe} onChange={(e) => useStore.setState({ iqaOn: { ...s.iqaOn, niqe: e.target.checked } })} data-testid="iqa-niqe" />
           NIQE
         </label>
+        {s.dataset && (
+          <button className="btn btn-label sm mp-all" onClick={() => useStore.setState({ metricsTableOpen: true })} data-tip="对所有样本计算并汇总">
+            <Icon name="chart" size={14} />
+            <span className="btn-text">整个数据集…</span>
+          </button>
+        )}
         {iq?.error && <span className="mp-err" data-tip={iq.error}>部分指标计算失败</span>}
       </div>
       <label className="mp-grid">

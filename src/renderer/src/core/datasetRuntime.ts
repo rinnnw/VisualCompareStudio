@@ -2,6 +2,7 @@ import { attachMedia, detachMedia, disposeLoaded, loadMedia, describeError, type
 import { nextLabel } from './modes'
 import { disposeMedia } from './media'
 import type { Dataset } from './dataset'
+import type { MetricsTable } from './metricsTable'
 import type { Alignment, TrackMeta } from './types'
 import { useStore } from '../store'
 
@@ -53,6 +54,7 @@ export interface OpenDatasetOptions {
   /** Method whose track becomes the reference instead of the dataset's reference folder. */
   referenceMethodId?: string
   datasetAlignments?: Record<string, Record<string, Alignment>>
+  metricsTable?: MetricsTable | null
 }
 
 export async function openDataset(ds: Dataset, startIndex = 0, opts: OpenDatasetOptions = {}): Promise<void> {
@@ -92,6 +94,7 @@ export async function openDataset(ds: Dataset, startIndex = 0, opts: OpenDataset
     dataset: ds,
     sampleIndex: 0,
     datasetAlignments: opts.datasetAlignments ?? {},
+    datasetMetrics: opts.metricsTable ?? null,
     alignments: {},
     referenceId: `ds-${opts.referenceMethodId && ds.methods.some((m) => m.id === opts.referenceMethodId) ? opts.referenceMethodId : ds.referenceMethodId}`,
     audioId: null,
@@ -182,5 +185,5 @@ export function closeDataset(): void {
   cache.clear()
   shownIndex = -1
   switching++
-  useStore.setState({ dataset: null, tracks: [], sampleIndex: 0, datasetAlignments: {}, alignments: {}, referenceId: null, audioId: null, metrics: null })
+  useStore.setState({ dataset: null, datasetMetrics: null, metricsTableOpen: false, tracks: [], sampleIndex: 0, datasetAlignments: {}, alignments: {}, referenceId: null, audioId: null, metrics: null })
 }

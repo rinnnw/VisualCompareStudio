@@ -19,7 +19,8 @@
 
 **分析**
 
-- **画质指标**（I）：每一路相对参考路的 PSNR、SSIM（亮度，11×11 高斯窗口）、CIEDE2000 色差均值和 P95，在后台线程计算，基于当前的精确帧。可在画面上叠加 **SSIM 网格**，定位画质下降的区域。
+- **画质指标**（I）：每一路相对参考路的 PSNR、SSIM（亮度，11×11 高斯窗口）、**LPIPS**（AlexNet，v0.1）、CIEDE2000 色差均值和 P95，以及每一路（含参考）的无参考指标 **NIQE**，在后台线程计算，基于当前的精确帧，每列最好的值加粗。可在画面上叠加 **SSIM 网格**，定位画质下降的区域。
+- 指标和论文常用的实现一致（测试里逐一对照，见 `tests/fixtures/iqa`）：LPIPS 与官方 `lpips` 包相差 < 1e-6；NIQE 与 `pyiqa` 一致（pyiqa 自身在不同 CPU 上因 float32 舍入会有约 0.02 的差别）；数据集模式下的 PSNR / SSIM 与 BasicSR 的 `calculate_psnr` / `calculate_ssim` 一致（< 1e-9）。LPIPS 模型约 10 MB，随安装包提供，离线可用。
 - **盲测**（B）：打乱顺序并隐藏文件名、分辨率和缩略图，评估后再揭晓。
 - 素材标签会提示编码、色彩标签缺失、是否重封装或转码。
 
@@ -47,6 +48,8 @@
 - 导入多个文件夹，每个文件夹是一种方法（如 `GT/`、`RCAN/`、`EDSR/`），也可以只选它们的上级文件夹。文件按名称和参考文件夹配对：完全同名优先，其次按名称包含关系（`0801.png` ↔ `0801_x4_SR.png`、`0801x4.png`），有歧义的不配对。
 - 导入前可以改方法名、调整列顺序、选择参考（自动识别 GT / HR / reference / 原图 等名称），并显示每种方法配对和未配对的数量。
 - 顶部样本栏和 **[ / ]**（或 PageUp / PageDown）逐个样本切换，所有对比模式、指标、对齐都对当前样本生效；左侧「样本」页可以搜索，彩色圆点显示每个样本有哪些方法。相邻样本会预加载，对齐结果按样本分别保存。
+- **数据集指标**：一键计算所有样本的 PSNR / SSIM（Y 通道或 RGB、可裁边，同 BasicSR）、LPIPS、NIQE、ΔE，按原始分辨率计算，可使用每个样本的对齐结果。按方法汇总平均值（最好加粗、第二好下划线），也可以按样本查看。
+- **导入 CSV**：把自己评测脚本的结果（如 MUSIQ、FID、DISTS）导入进来，按方法名和文件名自动匹配；支持「样本, 方法, 指标…」「样本, 方法_指标…」「方法, 指标…」三种表格。导出 CSV，或一键复制 LaTeX（booktabs）表格。指标表保存在项目里。
 
 **时间轴与项目**
 
@@ -130,6 +133,8 @@ npm run dist:win     # Windows 安装包（nsis，x64；Windows on ARM 通过模
 
 产物在 `release/<版本号>/` 目录下。
 
+**指标模型和参考数值**：LPIPS 的 ONNX 模型（`resources/models/lpips_alex_v0.1.onnx`）、NIQE 参数和测试用的参考数值由 `scripts/iqa/generate_references.py` 用官方 PyTorch 实现生成（导出后会和 PyTorch 结果对比）。这个脚本在 GitHub Actions 的 **IQA assets** 工作流里运行，改动 `scripts/iqa/` 或 `tests/fixtures/iqa/*.png` 时自动执行并提交结果；已有模型默认不重新导出（`REEXPORT=1` 强制）。打包时模型和 onnxruntime 的 wasm 会放进安装包的 `resources/models`。
+
 **发布新版本**：先把 `package.json` 的 `version` 改成新版本号，并写好 `.github/release-notes/v<版本号>.md`，合入 `main`。然后在 GitHub 的 Actions 页面运行 **Release builds**，分支选 `main`，在「release_tag」里填 `v<版本号>`。工作流会在 macOS 和 Windows 上打包，创建对应的标签，并发布附带安装包的 GitHub Release。release_tag 留空则只打包，安装包保存在这次运行的产物里。推送 `v*` 标签也会触发同样的发布流程。
 
 **代码签名（可选，未配置时生成未签名安装包）**
@@ -160,7 +165,10 @@ src/
       exact.ts       WebCodecs 精确解码：随机访问（暂停时）和顺序读取（导出时）
       exactframes.ts 暂停时用精确帧替换 <video> 画面
       playback.ts    N 路同步播放（支持时间轴偏移和代理）
-      metrics.ts     PSNR / SSIM / CIEDE2000（在 Worker 中运行）
+      metrics.ts     PSNR / SSIM / CIEDE2000（在 Worker 中运行），以及 BasicSR 口径的 PSNR / SSIM
+      iqa/           NIQE（移植自 pyiqa）、LPIPS（onnxruntime-web 运行导出的模型）、IQA Worker
+      metricsTable.ts 数据集指标表：汇总、排名、CSV / LaTeX 导出、CSV 导入（有单元测试）
+      batchMetrics.ts 对整个数据集批量计算
       inspect.ts     像素检查的坐标换算
       align.ts       自动对齐：特征点、匹配、RANSAC、Gauss–Newton 精修（有合成图测试）
       alignmath.ts   对齐变换（归一化仿射）与界面参数的换算
@@ -191,6 +199,8 @@ tests/             vitest 单元测试
 缓存的重封装、转码和代理文件放在用户数据目录的 `media-cache` 下，7 天未使用会自动清理。
 
 ## 已知限制
+
+- 数据集指标目前只计算图片；视频数据集会跳过（视频指标后续再做）。LPIPS 在 WebAssembly 单线程中运行，约 0.3 秒 / 百万像素。
 
 - 转码（ProRes、10 bit 以上等）会转成 8 bit 4:2:0 的近无损 H.264，像素有细微变化，界面上有标注。能重封装的格式不受影响。
 - 网页版（`npm run dev:web`）没有 ffmpeg：只能打开浏览器能播放的格式，只有 MP4/MOV 能逐帧精确，其他格式的帧率是播放时测出来的（30 和 29.97 可能分不清）。保存项目、导出视频、代理播放只在桌面版提供。

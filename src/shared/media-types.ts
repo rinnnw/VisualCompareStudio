@@ -85,6 +85,8 @@ export interface ProjectDataset {
   sampleKey: string | null
   /** Per-sample alignments by method id. */
   alignments: Record<string, Record<string, { refMethodId: string; m: number[]; manual: boolean; score: number | null; clip?: unknown }>>
+  /** Dataset metrics table (renderer type MetricsTable). */
+  metricsTable?: unknown
 }
 
 export interface OpenedProject {

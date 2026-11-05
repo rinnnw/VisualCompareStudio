@@ -18,6 +18,7 @@ import { TooltipLayer } from './components/ui'
 import { InfoPanel } from './components/InfoPanel'
 import { DatasetDialog } from './components/DatasetDialog'
 import { SampleBar } from './components/SampleBar'
+import { DatasetMetricsDialog } from './components/DatasetMetricsDialog'
 import { initProjects, openProject, saveProject } from './core/project'
 
 const isTyping = (el: EventTarget | null): boolean =>
@@ -33,6 +34,7 @@ export function App(): React.JSX.Element {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const dragDepth = useRef(0)
   const datasetDialog = useStore((s) => s.datasetDialog)
+  const metricsTableOpen = useStore((s) => s.metricsTableOpen)
 
   const openPicker = useCallback(() => fileInput.current?.click(), [])
   const stageSize = useCallback(() => {
@@ -273,6 +275,7 @@ export function App(): React.JSX.Element {
       />
       {dragging && <div className="drop-overlay">松开以导入</div>}
       {datasetDialog && <DatasetDialog scans={datasetDialog} />}
+      {metricsTableOpen && <DatasetMetricsDialog />}
       {urlOpen && <UrlDialog onClose={() => setUrlOpen(false)} />}
       {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
       <TooltipLayer />

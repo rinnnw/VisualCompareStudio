@@ -4,6 +4,7 @@ import { buildDataset, type FolderScan } from './dataset'
 import { useStore, type AppState } from '../store'
 import type { OpenedProject, ProjectDataset, ProjectFile } from '../../../shared/media-types'
 import type { Alignment, DiffSettings, ViewMode, ViewState } from './types'
+import type { MetricsTable } from './metricsTable'
 
 /** An alignment with its tracks named by stable keys: `#3` = 4th saved file, `ds-m1` = dataset method m1. */
 interface SavedAlignment {
@@ -90,7 +91,8 @@ export function buildProject(s: AppState): { project: ProjectFile; skipped: stri
       referenceMethodId: ds.referenceMethodId,
       activeReferenceMethodId: ref,
       sampleKey: current,
-      alignments: perSample
+      alignments: perSample,
+      metricsTable: s.datasetMetrics ?? undefined
     }
   }
 
@@ -167,7 +169,8 @@ export async function applyProject(opened: { project: ProjectFile; missing: stri
       await openDataset(ds, start, {
         styles: Object.fromEntries(pd.methods.filter((m) => m.label && m.color).map((m) => [m.id, { label: m.label, color: m.color, visible: m.visible }])),
         referenceMethodId: pd.activeReferenceMethodId,
-        datasetAlignments
+        datasetAlignments,
+        metricsTable: (pd.metricsTable as MetricsTable | undefined) ?? null
       })
     }
 
@@ -376,7 +379,8 @@ const persisted = (s: AppState): unknown[] => [
   s.pair,
   s.dataset,
   s.sampleIndex,
-  s.datasetAlignments
+  s.datasetAlignments,
+  s.datasetMetrics
 ]
 
 async function autosaveNow(): Promise<void> {

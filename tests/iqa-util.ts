@@ -13,4 +13,5 @@ export function loadPng(name: string): { data: Uint8Array; width: number; height
 export const reference = JSON.parse(readFileSync(join(IQA_DIR, 'reference.json'), 'utf8')) as {
   niqe: Record<string, number>
   lpips: Record<string, number>
+  basicsr: Record<string, Record<'psnr_rgb' | 'ssim_rgb' | 'psnr_y' | 'ssim_y' | 'psnr_y_crop4' | 'ssim_y_crop4', number>>
 }

@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { activeTracks, availableModes, effectiveReference, MAX_TRACKS, shuffled } from './core/modes'
 import type { Alignment, DiffSettings, DisplaySettings, TrackMeta, ViewMode, ViewState } from './core/types'
 import type { Dataset, FolderScan } from './core/dataset'
+import type { MetricsTable } from './core/metricsTable'
 import type { ProjectFile, RecentProject } from '../../shared/media-types'
 import type { MetricResult } from './core/metrics'
 import { DEFAULT_VIEW } from './core/view'
@@ -53,6 +54,9 @@ export interface AppState {
   /** Folders waiting for confirmation in the dataset import dialog. */
   datasetDialog: FolderScan[] | null
   panelTab: 'tracks' | 'samples'
+  /** Dataset metrics (computed over all samples and / or imported from CSV). */
+  datasetMetrics: MetricsTable | null
+  metricsTableOpen: boolean
   /** The open project file; null for a quick compare (autosaved as the last session only). */
   project: { path: string; name: string } | null
   saveStatus: 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
@@ -187,6 +191,8 @@ export const useStore = create<AppState>()((set, get) => ({
   sampleLoading: false,
   datasetDialog: null,
   panelTab: 'tracks',
+  datasetMetrics: null,
+  metricsTableOpen: false,
   project: null,
   saveStatus: 'idle',
   relink: null,

@@ -47,6 +47,14 @@ export function SampleBar(): React.JSX.Element | null {
       )}
       <span className="grow" />
       <IconButton
+        icon="chart"
+        label="数据集指标"
+        tip="整个数据集的 PSNR / SSIM / LPIPS / NIQE，导入 CSV，导出 CSV / LaTeX"
+        onClick={() => useStore.setState({ metricsTableOpen: true })}
+        className="sm"
+        data-testid="open-metrics-table"
+      />
+      <IconButton
         icon="close"
         label="退出数据集"
         tip="关闭数据集，回到普通对比"
