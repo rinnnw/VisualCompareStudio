@@ -1,0 +1,35 @@
+appId: io.github.rinnnw.visualcomparestudio
+productName: VisualCompare Studio
+directories:
+  output: release/${version}
+  buildResources: build
+files:
+  - out/**
+  - package.json
+asarUnpack: []
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+
+mac:
+  category: public.app-category.video
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  hardenedRuntime: true
+  # Signing / notarization is picked up from env when configured:
+  # CSC_LINK, CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
+  notarize: false
+
+win:
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+  # Code signing is picked up from env when configured: CSC_LINK, CSC_KEY_PASSWORD
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+
+linux:
+  target: [AppImage]
+  category: Video

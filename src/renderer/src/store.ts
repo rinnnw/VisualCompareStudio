@@ -1,0 +1,215 @@
+import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
+import { activeTracks, availableModes, effectiveReference, MAX_TRACKS } from './core/modes'
+import type { DiffSettings, TrackMeta, ViewMode, ViewState } from './core/types'
+import { DEFAULT_VIEW } from './core/view'
+
+export const PLAYBACK_RATES = [0.1, 0.25, 0.5, 1, 1.5, 2, 4]
+
+export interface AppState {
+  tracks: TrackMeta[]
+  referenceId: string | null
+  audioId: string | null
+
+  mode: ViewMode
+  modeBeforePair: ViewMode
+  gridCols: number
+  pair: [string, string] | null
+  selection: string[]
+  maximizedId: string | null
+
+  view: ViewState
+  sliderPos: number
+  diff: DiffSettings
+
+  playing: boolean
+  time: number
+  rate: number
+  loop: boolean
+  muted: boolean
+  /** Incremented on every explicit seek so the playback engine can react to it. */
+  seekToken: number
+
+  toast: string | null
+
+  addTracks: (tracks: TrackMeta[]) => void
+  removeTrack: (id: string) => void
+  toggleVisible: (id: string) => void
+  moveTrack: (id: string, toIndex: number) => void
+  setReference: (id: string) => void
+  setAudio: (id: string) => void
+  setTrackFps: (id: string, fps: number) => void
+
+  setMode: (mode: ViewMode) => void
+  setGridCols: (cols: number) => void
+  toggleSelect: (id: string) => void
+  openPair: (a: string, b: string) => void
+  setMaximized: (id: string | null) => void
+  exitTransient: () => void
+
+  setView: (view: ViewState) => void
+  resetView: () => void
+  setSliderPos: (pos: number) => void
+  setDiff: (patch: Partial<DiffSettings>) => void
+
+  togglePlay: () => void
+  setPlaying: (playing: boolean) => void
+  seek: (time: number) => void
+  setTime: (time: number) => void
+  setRate: (rate: number) => void
+  toggleLoop: () => void
+  toggleMute: () => void
+
+  showToast: (msg: string | null) => void
+}
+
+/** Length of the timeline: the longest active video. */
+export function timelineDuration(s: Pick<AppState, 'tracks'>): number {
+  return activeTracks(s.tracks).reduce((m, t) => (t.kind === 'video' ? Math.max(m, t.duration) : m), 0)
+}
+
+/** Frame rate used for stepping / timecode: the reference video, else the first active video. */
+export function masterFps(s: Pick<AppState, 'tracks' | 'referenceId'>): number {
+  const videos = activeTracks(s.tracks).filter((t) => t.kind === 'video')
+  if (videos.length === 0) return 30
+  const ref = effectiveReference(s)
+  return (videos.find((t) => t.id === ref) ?? videos[0]).fps
+}
+
+function pairState(s: AppState, a: string, b: string): Partial<AppState> {
+  return {
+    selection: [],
+    pair: [a, b],
+    modeBeforePair: s.mode === 'slider' ? s.modeBeforePair : s.mode,
+    mode: 'slider',
+    maximizedId: null
+  }
+}
+
+export const useStore = create<AppState>()((set, get) => ({
+  tracks: [],
+  referenceId: null,
+  audioId: null,
+
+  mode: 'grid',
+  modeBeforePair: 'grid',
+  gridCols: 0,
+  pair: null,
+  selection: [],
+  maximizedId: null,
+
+  view: DEFAULT_VIEW,
+  sliderPos: 0.5,
+  diff: { metric: 'perceptual', amp: 5, threshold: 0.02, opacity: 1 },
+
+  playing: false,
+  time: 0,
+  rate: 1,
+  loop: true,
+  muted: false,
+  seekToken: 0,
+
+  toast: null,
+
+  addTracks: (incoming) =>
+    set((s) => {
+      const room = MAX_TRACKS - s.tracks.length
+      const added = incoming.slice(0, Math.max(0, room))
+      const tracks = [...s.tracks, ...added]
+      const firstVideo = tracks.find((t) => t.kind === 'video')
+      return {
+        tracks,
+        referenceId: s.referenceId ?? tracks[0]?.id ?? null,
+        audioId: s.audioId ?? firstVideo?.id ?? null,
+        toast: incoming.length > added.length ? `最多支持 ${MAX_TRACKS} 路素材，多出的文件已忽略` : s.toast
+      }
+    }),
+
+  removeTrack: (id) =>
+    set((s) => {
+      const tracks = s.tracks.filter((t) => t.id !== id)
+      return {
+        tracks,
+        referenceId: s.referenceId === id ? (tracks[0]?.id ?? null) : s.referenceId,
+        audioId: s.audioId === id ? (tracks.find((t) => t.kind === 'video')?.id ?? null) : s.audioId,
+        pair: s.pair?.includes(id) ? null : s.pair,
+        selection: s.selection.filter((x) => x !== id),
+        maximizedId: s.maximizedId === id ? null : s.maximizedId,
+        mode: s.pair?.includes(id) ? s.modeBeforePair : s.mode
+      }
+    }),
+
+  toggleVisible: (id) =>
+    set((s) => ({
+      tracks: s.tracks.map((t) => (t.id === id ? { ...t, visible: !t.visible } : t)),
+      selection: s.selection.filter((x) => x !== id)
+    })),
+
+  moveTrack: (id, toIndex) =>
+    set((s) => {
+      const from = s.tracks.findIndex((t) => t.id === id)
+      if (from < 0) return {}
+      const tracks = [...s.tracks]
+      const [t] = tracks.splice(from, 1)
+      tracks.splice(Math.max(0, Math.min(toIndex, tracks.length)), 0, t)
+      return { tracks }
+    }),
+
+  setReference: (id) => set({ referenceId: id }),
+  setAudio: (id) => set((s) => ({ audioId: s.audioId === id ? null : id })),
+  setTrackFps: (id, fps) =>
+    set((s) => ({ tracks: s.tracks.map((t) => (t.id === id ? { ...t, fps, fpsEstimated: false } : t)) })),
+
+  setMode: (mode) =>
+    set((s) => {
+      if (!availableModes(s)[mode]) return {}
+      // Choosing a mode explicitly drops a Ctrl-click pair unless we are staying in the slider.
+      return { mode, pair: mode === 'slider' ? s.pair : null, selection: [], maximizedId: null }
+    }),
+
+  setGridCols: (gridCols) => set({ gridCols }),
+
+  toggleSelect: (id) =>
+    set((s) => {
+      const selection = s.selection.includes(id) ? s.selection.filter((x) => x !== id) : [...s.selection, id].slice(-2)
+      if (selection.length === 2) return pairState(s, selection[0], selection[1])
+      return { selection }
+    }),
+
+  openPair: (a, b) => set((s) => pairState(s, a, b)),
+
+  setMaximized: (maximizedId) => set({ maximizedId }),
+
+  exitTransient: () =>
+    set((s) => {
+      if (s.maximizedId) return { maximizedId: null }
+      if (s.pair) return { pair: null, mode: s.modeBeforePair }
+      if (s.selection.length) return { selection: [] }
+      return {}
+    }),
+
+  setView: (view) => set({ view }),
+  resetView: () => set({ view: DEFAULT_VIEW }),
+  setSliderPos: (pos) => set({ sliderPos: Math.min(1, Math.max(0, pos)) }),
+  setDiff: (patch) => set((s) => ({ diff: { ...s.diff, ...patch } })),
+
+  togglePlay: () => {
+    const s = get()
+    if (timelineDuration(s) <= 0) return
+    set({ playing: !s.playing })
+  },
+  setPlaying: (playing) => set({ playing }),
+  seek: (time) =>
+    set((s) => ({ time: Math.min(Math.max(0, time), timelineDuration(s)), seekToken: s.seekToken + 1 })),
+  setTime: (time) => set({ time }),
+  setRate: (rate) => set({ rate }),
+  toggleLoop: () => set((s) => ({ loop: !s.loop })),
+  toggleMute: () => set((s) => ({ muted: !s.muted })),
+
+  showToast: (toast) => set({ toast })
+}))
+
+/** Whole store except the playback clock, so panels don't re-render on every frame. */
+export function useStaticState(): Omit<AppState, 'time'> {
+  return useStore(useShallow(({ time: _time, ...rest }) => rest))
+}

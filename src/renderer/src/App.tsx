@@ -1,0 +1,192 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { masterFps, PLAYBACK_RATES, timelineDuration, useStore } from './store'
+import { loadFiles } from './core/media'
+import { stepFrame } from './core/time'
+import { buildScene } from './core/scene'
+import { oneToOneZoom } from './core/view'
+import { Toolbar } from './components/Toolbar'
+import { MediaPanel } from './components/MediaPanel'
+import { Viewer } from './components/Viewer'
+import { Transport } from './components/Transport'
+import { Toast } from './components/Toast'
+
+const isTyping = (el: EventTarget | null): boolean =>
+  el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') &&
+  !(el instanceof HTMLInputElement && el.type === 'range')
+
+export function App(): React.JSX.Element {
+  const fileInput = useRef<HTMLInputElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const [dragging, setDragging] = useState(false)
+  const dragDepth = useRef(0)
+
+  const importFiles = useCallback(async (files: File[]) => {
+    if (files.length === 0) return
+    const s = useStore.getState()
+    s.showToast(`正在导入 ${files.length} 个文件…`)
+    const { tracks, errors } = await loadFiles(files, useStore.getState().tracks)
+    useStore.getState().addTracks(tracks)
+    const after = useStore.getState()
+    if (errors.length) after.showToast(errors.join('\n'))
+    else if (after.toast?.startsWith('正在导入')) after.showToast(null)
+  }, [])
+
+  const openPicker = useCallback(() => fileInput.current?.click(), [])
+  const stageSize = useCallback(() => {
+    const el = stageRef.current?.querySelector('.viewer-stage')
+    const r = el?.getBoundingClientRect()
+    return { w: r?.width ?? 0, h: r?.height ?? 0 }
+  }, [])
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (isTyping(e.target) || e.altKey) return
+      const s = useStore.getState()
+      const duration = timelineDuration(s)
+      const fps = masterFps(s)
+      const rateIdx = PLAYBACK_RATES.indexOf(s.rate)
+      const key = e.key
+      const mod = e.ctrlKey || e.metaKey
+      if (mod) {
+        if (key.toLowerCase() === 'o') {
+          e.preventDefault()
+          openPicker()
+        }
+        return
+      }
+      const handled = ((): boolean => {
+        switch (key) {
+          case ' ':
+            s.togglePlay()
+            return true
+          case 'k':
+          case 'K':
+            s.setPlaying(false)
+            return true
+          case 'l':
+          case 'L':
+            if (s.playing) s.setRate(PLAYBACK_RATES[Math.min(PLAYBACK_RATES.length - 1, rateIdx + 1)] ?? 1)
+            else s.togglePlay()
+            return true
+          case 'j':
+          case 'J':
+            s.setRate(PLAYBACK_RATES[Math.max(0, rateIdx - 1)] ?? 1)
+            return true
+          case 'ArrowLeft':
+          case 'ArrowRight': {
+            if (duration <= 0) return false
+            const dir = key === 'ArrowLeft' ? -1 : 1
+            s.setPlaying(false)
+            s.seek(e.shiftKey ? s.time + dir : stepFrame(s.time, fps, dir, duration))
+            return true
+          }
+          case 'Home':
+            s.seek(0)
+            return true
+          case 'End':
+            s.seek(duration)
+            return true
+          case 'g':
+          case 'G':
+            s.setMode('grid')
+            return true
+          case 's':
+          case 'S':
+            s.setMode('side')
+            return true
+          case 'v':
+          case 'V':
+            s.setMode('slider')
+            return true
+          case 'd':
+          case 'D':
+            s.setMode('difference')
+            return true
+          case 'm':
+          case 'M':
+            s.toggleMute()
+            return true
+          case '0':
+            s.resetView()
+            return true
+          case '1': {
+            const { w, h } = stageSize()
+            const [cell] = buildScene(s, w, h)
+            if (!cell) return false
+            const t = s.tracks.find((x) => x.id === cell.primaryId)!
+            s.setView({ zoom: oneToOneZoom(cell.rect, t.width, t.height, window.devicePixelRatio || 1), cx: s.view.cx, cy: s.view.cy })
+            return true
+          }
+          case '+':
+          case '=':
+            s.setView({ ...s.view, zoom: Math.min(64, s.view.zoom * 1.25) })
+            return true
+          case '-':
+          case '_':
+            s.setView({ ...s.view, zoom: Math.max(0.1, s.view.zoom / 1.25) })
+            return true
+          case 'Escape':
+            s.exitTransient()
+            return true
+          default:
+            return false
+        }
+      })()
+      if (handled) e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [openPicker, stageSize])
+
+  const hasFiles = (e: React.DragEvent): boolean => Array.from(e.dataTransfer.types).includes('Files')
+
+  return (
+    <div
+      className="app"
+      onDragEnter={(e) => {
+        if (!hasFiles(e)) return
+        dragDepth.current++
+        setDragging(true)
+      }}
+      onDragLeave={(e) => {
+        if (!hasFiles(e)) return
+        dragDepth.current = Math.max(0, dragDepth.current - 1)
+        if (dragDepth.current === 0) setDragging(false)
+      }}
+      onDragOver={(e) => {
+        if (hasFiles(e)) e.preventDefault()
+      }}
+      onDrop={(e) => {
+        if (!hasFiles(e)) return
+        e.preventDefault()
+        dragDepth.current = 0
+        setDragging(false)
+        void importFiles(Array.from(e.dataTransfer.files))
+      }}
+    >
+      <Toolbar onImport={openPicker} stageSize={stageSize} />
+      <div className="body">
+        <MediaPanel onImport={openPicker} />
+        <main className="main" ref={stageRef}>
+          <Viewer onImport={openPicker} />
+          <Transport />
+        </main>
+      </div>
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        accept="video/*,image/*,.mkv,.mov"
+        hidden
+        data-testid="file-input"
+        onChange={(e) => {
+          void importFiles(Array.from(e.target.files ?? []))
+          e.target.value = ''
+        }}
+      />
+      {dragging && <div className="drop-overlay">松开以导入</div>}
+      <Toast />
+    </div>
+  )
+}
