@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStaticState } from '../store'
-import { openProject, saveProject } from '../core/project'
+import { newQuickCompare, openProject, openProjectPath, saveProject } from '../core/project'
 import { importClipboard } from '../core/importing'
 import { activeTracks, availableModes, effectiveReference, resolveMode } from '../core/modes'
 import { buildScene } from '../core/scene'
@@ -108,16 +108,47 @@ export function Menu({
   )
 }
 
+const STATUS_TEXT: Record<string, string> = { dirty: '有未保存的修改', saving: '正在保存…', saved: '已自动保存', error: '保存失败', idle: '' }
+
+/** Project / quick-compare switcher next to the brand. */
+function ProjectMenu(): React.JSX.Element {
+  const s = useStaticState()
+  const recent = s.recent.filter((r) => !r.missing && r.path !== s.project?.path).slice(0, 6)
+  const empty = s.tracks.length === 0 && !s.dataset
+  return (
+    <div className={`project-chip status-${s.project ? s.saveStatus : 'quick'}`} data-testid="project-chip">
+      <Menu
+        label={s.project ? s.project.name : '快速对比'}
+        icon={s.project ? 'folder' : 'bolt'}
+        tip={s.project ? `${s.project.path}${STATUS_TEXT[s.saveStatus] ? `\n${STATUS_TEXT[s.saveStatus]}` : ''}` : '快速对比：不需要建项目，关闭后可从开始页恢复'}
+        align="left"
+        items={[
+          { label: '新建快速对比', icon: 'plus', onClick: () => void newQuickCompare(), disabled: empty && !s.project },
+          { label: '打开项目…', icon: 'folder', hint: `${MOD}+Shift+O`, onClick: () => void openProject() },
+          s.project
+            ? { label: '另存为…', icon: 'save', hint: `${MOD}+Shift+S`, onClick: () => void saveProject({ as: true }), disabled: empty }
+            : { label: '保存为项目…', icon: 'save', hint: `${MOD}+S`, onClick: () => void saveProject(), disabled: empty },
+          ...(recent.length
+            ? [{ section: '最近项目' }, ...recent.map((r) => ({ label: r.name, icon: 'folder' as const, onClick: () => void openProjectPath(r.path) }))]
+            : [])
+        ]}
+      />
+    </div>
+  )
+}
+
 const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
 export function Toolbar({
   onImport,
   onImportUrl,
+  onImportFolders,
   onExport,
   stageSize
 }: {
   onImport: () => void
   onImportUrl: () => void
+  onImportFolders: () => void
   onExport: () => void
   stageSize: () => { w: number; h: number }
 }): React.JSX.Element {
@@ -150,6 +181,8 @@ export function Toolbar({
           VisualCompare <em>Studio</em>
         </span>
       </div>
+
+      <ProjectMenu />
 
       <nav className="seg modes" aria-label="对比模式">
         {MODES.map((m) => {
@@ -286,15 +319,6 @@ export function Toolbar({
       <span className="divider" />
 
       <div className="tools">
-        <Menu
-          label=""
-          icon="folder"
-          tip="项目"
-          items={[
-            { label: '打开项目…', icon: 'folder', hint: `${MOD}+Shift+O`, onClick: () => void openProject() },
-            { label: '保存项目…', icon: 'save', hint: `${MOD}+S`, onClick: () => void saveProject(), disabled: s.tracks.length === 0 }
-          ]}
-        />
         <IconButton icon="download" tip="导出视频或截图" kbd={`${MOD}+E`} disabled={n === 0} onClick={onExport} data-testid="export-open" />
       </div>
 
@@ -324,7 +348,9 @@ export function Toolbar({
           items={[
             { label: '选择文件…', icon: 'upload', hint: `${MOD}+O`, onClick: onImport },
             { label: '从剪贴板粘贴', icon: 'paste', hint: `${MOD}+V`, onClick: () => void importClipboard() },
-            { label: '从网址导入…', icon: 'link', onClick: onImportUrl }
+            { label: '从网址导入…', icon: 'link', onClick: onImportUrl },
+            { section: '数据集' },
+            { label: '导入文件夹（每个文件夹一种方法）…', icon: 'dataset', hint: `${MOD}+Shift+D`, onClick: onImportFolders, disabled: !window.vcs }
           ]}
         />
       </div>

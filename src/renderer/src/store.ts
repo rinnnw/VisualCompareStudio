@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { activeTracks, availableModes, effectiveReference, MAX_TRACKS, shuffled } from './core/modes'
 import type { Alignment, DiffSettings, DisplaySettings, TrackMeta, ViewMode, ViewState } from './core/types'
+import type { Dataset, FolderScan } from './core/dataset'
+import type { ProjectFile, RecentProject } from '../../shared/media-types'
 import type { MetricResult } from './core/metrics'
 import { DEFAULT_VIEW } from './core/view'
 
@@ -44,6 +46,22 @@ export interface AppState {
   metricsOpen: boolean
   /** Per-track alignment onto the reference, and whether alignment is applied. */
   alignments: Record<string, Alignment>
+  /** Dataset mode (one folder per method, files matched into samples), or null. */
+  dataset: Dataset | null
+  sampleIndex: number
+  sampleLoading: boolean
+  /** Folders waiting for confirmation in the dataset import dialog. */
+  datasetDialog: FolderScan[] | null
+  panelTab: 'tracks' | 'samples'
+  /** The open project file; null for a quick compare (autosaved as the last session only). */
+  project: { path: string; name: string } | null
+  saveStatus: 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
+  /** Files or folders of the opened project/session that couldn't be found. */
+  relink: { missing: string[]; project: ProjectFile; path: string | null } | null
+  recent: RecentProject[]
+  lastSession: { project: ProjectFile; missing: string[] } | null
+  /** Per-sample alignments (alignment depends on the images, so it is kept per sample). */
+  datasetAlignments: Record<string, Record<string, Alignment>>
   alignOn: boolean
   alignOpen: boolean
   alignRotation: boolean
@@ -90,6 +108,9 @@ export interface AppState {
   stopBlind: () => void
   setMetricsOpen: (open: boolean) => void
   setAlignment: (id: string, a: Alignment | null) => void
+  setDataset: (ds: Dataset | null) => void
+  setDatasetDialog: (scans: FolderScan[] | null) => void
+  setPanelTab: (tab: 'tracks' | 'samples') => void
   setAlignOn: (on: boolean) => void
   setAlignOpen: (open: boolean) => void
   setAlignRotation: (on: boolean) => void
@@ -157,6 +178,17 @@ export const useStore = create<AppState>()((set, get) => ({
   blind: { on: false, revealed: false, order: [] },
   metricsOpen: false,
   alignments: {},
+  dataset: null,
+  sampleIndex: 0,
+  sampleLoading: false,
+  datasetDialog: null,
+  panelTab: 'tracks',
+  project: null,
+  saveStatus: 'idle',
+  relink: null,
+  recent: [],
+  lastSession: null,
+  datasetAlignments: {},
   alignOn: true,
   alignOpen: false,
   alignRotation: true,
@@ -287,6 +319,9 @@ export const useStore = create<AppState>()((set, get) => ({
       return { alignments }
     }),
   setAlignOn: (alignOn) => set({ alignOn }),
+  setDataset: (dataset) => set({ dataset, sampleIndex: 0, datasetAlignments: {} }),
+  setDatasetDialog: (datasetDialog) => set({ datasetDialog }),
+  setPanelTab: (panelTab) => set({ panelTab }),
   setAlignOpen: (alignOpen) => set({ alignOpen }),
   setAlignRotation: (alignRotation) => set({ alignRotation }),
   setAlignStatus: (id, st) =>

@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useStaticState } from '../store'
+import { useMemo, useState } from 'react'
+import { useStaticState, useStore } from '../store'
 import { activeTracks, displayOrder, MAX_TRACKS, SMOOTH_VIDEO_LIMIT, effectiveReference } from '../core/modes'
 import { disableProxies, enableProxies, PROXY_SUGGEST_AT } from '../core/proxy'
 import { disposeMedia } from '../core/media'
@@ -8,6 +8,9 @@ import { Icon } from './Icon'
 import { IconButton } from './ui'
 import { importClipboard } from '../core/importing'
 import type { TrackMeta } from '../core/types'
+import { showSample } from '../core/datasetRuntime'
+import { relinkMissing } from '../core/project'
+import type { Dataset } from '../core/dataset'
 
 const formatBytes = (b: number): string =>
   b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`
@@ -57,6 +60,47 @@ function TrackTags({ t }: { t: TrackMeta }): React.JSX.Element | null {
   )
 }
 
+/** Sample list for dataset mode: search by name, dots show which methods have a file. */
+function SampleList({ ds }: { ds: Dataset }): React.JSX.Element {
+  const index = useStore((s) => s.sampleIndex)
+  const tracks = useStore((s) => s.tracks)
+  const [q, setQ] = useState('')
+  const colors = useMemo(() => new Map(tracks.map((t) => [t.methodId, t.color])), [tracks])
+  const needle = q.trim().toLowerCase()
+  const rows = ds.samples.map((s, i) => ({ s, i })).filter(({ s }) => !needle || s.key.toLowerCase().includes(needle))
+  return (
+    <>
+      <label className="search">
+        <Icon name="search" size={14} />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`搜索 ${ds.samples.length} 个样本`} spellCheck={false} data-testid="sample-search" />
+      </label>
+      <ol className="samples" data-testid="sample-list">
+        {rows.map(({ s, i }) => (
+          <li key={s.key}>
+            <button
+              className={`sample${i === index ? ' on' : ''}`}
+              onClick={() => void showSample(i)}
+              ref={i === index ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+              data-testid="sample-row"
+            >
+              <span className="sample-idx">{i + 1}</span>
+              <span className="sample-key" title={s.key}>
+                {s.key}
+              </span>
+              <span className="sample-dots" aria-hidden="true">
+                {ds.methods.map((m) => (
+                  <i key={m.id} style={{ background: s.files[m.id] ? colors.get(m.id) : 'transparent' }} className={s.files[m.id] ? '' : 'none'} />
+                ))}
+              </span>
+            </button>
+          </li>
+        ))}
+        {rows.length === 0 && <li className="note empty-note">没有匹配的样本</li>}
+      </ol>
+    </>
+  )
+}
+
 export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; onShortcuts: () => void }): React.JSX.Element {
   const s = useStaticState()
   const [dragId, setDragId] = useState<string | null>(null)
@@ -69,6 +113,8 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
   const list = blindHidden ? [...displayOrder(s), ...s.tracks.filter((t) => !t.visible)] : s.tracks
   const pos = new Map(displayOrder(s).map((t, i) => [t.id, i + 1]))
   const [proxyBusy, setProxyBusy] = useState(false)
+  const ds = s.dataset
+  const tab = ds ? s.panelTab : 'tracks'
 
   const remove = (id: string): void => {
     s.removeTrack(id)
@@ -78,8 +124,25 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
   return (
     <aside className="panel side-panel">
       <div className="panel-head">
-        <h2>素材</h2>
-        {s.tracks.length > 0 && (
+        {ds ? (
+          <div className="seg panel-tabs" role="tablist">
+            <button className={`seg-btn${tab === 'tracks' ? ' on' : ''}`} onClick={() => s.setPanelTab('tracks')} role="tab" aria-selected={tab === 'tracks'}>
+              方法
+            </button>
+            <button
+              className={`seg-btn${tab === 'samples' ? ' on' : ''}`}
+              onClick={() => s.setPanelTab('samples')}
+              role="tab"
+              aria-selected={tab === 'samples'}
+              data-testid="tab-samples"
+            >
+              样本
+            </button>
+          </div>
+        ) : (
+          <h2>素材</h2>
+        )}
+        {s.tracks.length > 0 && tab === 'tracks' && (
           <span className="count-pill" data-tip={`显示中 ${active} 路，共 ${s.tracks.length} 路（上限 ${MAX_TRACKS}）`}>
             {active}/{s.tracks.length}
           </span>
@@ -114,6 +177,18 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
           <span>同时播放 {activeVideos} 路视频可能卡顿{window.vcs ? '，建议开启代理播放' : '，可先隐藏部分轨道'}。</span>
         </div>
       )}
+      {s.relink && (
+        <div className="notice warn" data-testid="relink-notice">
+          <Icon name="warn" size={15} />
+          <span data-tip={s.relink.missing.join('\n')}>
+            {s.relink.missing.length} 个文件或文件夹找不到（可能被移动了）
+          </span>
+          <button className="btn btn-label sm" onClick={() => void relinkMissing()} data-tip="选择它们现在所在的文件夹，按名称自动找回" data-testid="relink">
+            查找…
+          </button>
+          <IconButton icon="close" tip="忽略" className="xs" onClick={() => useStore.setState({ relink: null })} />
+        </div>
+      )}
       {blindHidden && (
         <div className="notice accent">
           <Icon name="blind" size={15} />
@@ -121,7 +196,9 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
         </div>
       )}
 
-      <ol className="tracks">
+      {tab === 'samples' && ds && <SampleList ds={ds} />}
+
+      <ol className="tracks" hidden={tab !== 'tracks'}>
         {list.map((t, i) => {
           const isRef = ref === t.id
           const color = blindHidden ? 'var(--blind)' : t.color
@@ -160,7 +237,8 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
                 <Icon name="drag" size={14} />
               </span>
               <div className="thumb">
-                {t.thumbnail && !blindHidden && <img src={t.thumbnail} alt="" draggable={false} />}
+                {t.missing && <span className="thumb-missing">无文件</span>}
+                {t.thumbnail && !blindHidden && !t.missing && <img src={t.thumbnail} alt="" draggable={false} />}
                 <span className="badge">{blindHidden ? `#${pos.get(t.id) ?? '-'}` : s.blind.on ? `#${pos.get(t.id) ?? '-'} ${t.label}` : t.label}</span>
               </div>
               <div className="track-info">
@@ -172,7 +250,18 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
                   {s.audioId === t.id && t.kind === 'video' && !blindHidden && <Icon name="volume" size={12} className="tn-audio" />}
                   {!t.visible && <Icon name="eyeOff" size={12} className="tn-hidden" />}
                 </div>
-                {!blindHidden && (
+                {!blindHidden && t.methodId && (
+                  <div className="track-file" title={t.fileName ?? ''}>
+                    {t.missing
+                      ? s.relink && ds?.methods.some((m) => m.id === t.methodId && s.relink!.missing.includes(m.folder))
+                        ? '文件夹找不到'
+                        : t.fileName
+                          ? `无法打开 ${t.fileName}`
+                          : '这个样本没有对应文件'
+                      : t.fileName}
+                  </div>
+                )}
+                {!blindHidden && !t.missing && (
                   <div className="track-meta">
                     {t.width}×{t.height}
                     {t.kind === 'video' && (
@@ -208,13 +297,13 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
                   />
                 )}
                 <IconButton icon={t.visible ? 'eye' : 'eyeOff'} tip={t.visible ? '隐藏' : '显示'} onClick={() => s.toggleVisible(t.id)} />
-                <IconButton icon="close" tip="移除" onClick={() => remove(t.id)} className="danger" />
+                {!t.methodId && <IconButton icon="close" tip="移除" onClick={() => remove(t.id)} className="danger" />}
               </div>
-              {!blindHidden && <TrackTags t={t} />}
+              {!blindHidden && !t.missing && <TrackTags t={t} />}
             </li>
           )
         })}
-        {s.tracks.length > 0 && s.tracks.length < MAX_TRACKS && (
+        {s.tracks.length > 0 && s.tracks.length < MAX_TRACKS && !ds && (
           <li className="add-card">
             <button onClick={onImport}>
               <Icon name="plus" size={15} />

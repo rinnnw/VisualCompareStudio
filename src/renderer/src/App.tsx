@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { masterFps, PLAYBACK_RATES, timelineDuration, useStore } from './store'
-import { importClipboard, importFiles } from './core/importing'
+import { importClipboard, importDropped, importFiles, importFolders } from './core/importing'
+import { stepSample } from './core/datasetRuntime'
 import { stepFrame } from './core/time'
 import { buildScene } from './core/scene'
 import { oneToOneZoom } from './core/view'
@@ -15,7 +16,9 @@ import { UrlDialog } from './components/UrlDialog'
 import { ShortcutsDialog } from './components/ShortcutsDialog'
 import { TooltipLayer } from './components/ui'
 import { InfoPanel } from './components/InfoPanel'
-import { openProject, saveProject } from './core/project'
+import { DatasetDialog } from './components/DatasetDialog'
+import { SampleBar } from './components/SampleBar'
+import { initProjects, openProject, saveProject } from './core/project'
 
 const isTyping = (el: EventTarget | null): boolean =>
   el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') &&
@@ -29,6 +32,7 @@ export function App(): React.JSX.Element {
   const [urlOpen, setUrlOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const dragDepth = useRef(0)
+  const datasetDialog = useStore((s) => s.datasetDialog)
 
   const openPicker = useCallback(() => fileInput.current?.click(), [])
   const stageSize = useCallback(() => {
@@ -47,6 +51,24 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('paste', onPaste)
   }, [])
 
+  // Projects: autosave, recent list, last session, files opened from the OS
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    let cancelled = false
+    void initProjects().then((fn) => (cancelled ? fn() : (stop = fn)))
+    return () => {
+      cancelled = true
+      stop?.()
+    }
+  }, [])
+
+  // Window title: project name and save state
+  const project = useStore((s) => s.project)
+  const saveStatus = useStore((s) => s.saveStatus)
+  useEffect(() => {
+    document.title = project ? `${project.name}${saveStatus === 'dirty' || saveStatus === 'error' ? ' •' : ''} — VisualCompare Studio` : 'VisualCompare Studio'
+  }, [project, saveStatus])
+
   // Background ffmpeg jobs (Electron only)
   useEffect(() => window.vcs?.onJobProgress((p) => useStore.getState().setJob(p.jobId, p.progress, p.label)), [])
 
@@ -62,8 +84,10 @@ export function App(): React.JSX.Element {
       const mod = e.ctrlKey || e.metaKey
       if (mod) {
         const k = key.toLowerCase()
-        if (k === 'o' && e.shiftKey) void openProject()
+        if (k === 'd' && e.shiftKey) void importFolders()
+        else if (k === 'o' && e.shiftKey) void openProject()
         else if (k === 'o') openPicker()
+        else if (k === 's' && e.shiftKey) void saveProject({ as: true })
         else if (k === 's') void saveProject()
         else if (k === 'e' && s.tracks.length) setExportOpen(true)
         else return
@@ -170,6 +194,16 @@ export function App(): React.JSX.Element {
           case '_':
             s.setView({ ...s.view, zoom: Math.max(0.1, s.view.zoom / 1.25) })
             return true
+          case '[':
+          case 'PageUp':
+            if (!s.dataset) return false
+            stepSample(-1)
+            return true
+          case ']':
+          case 'PageDown':
+            if (!s.dataset) return false
+            stepSample(1)
+            return true
           case 'Escape':
             s.exitTransient()
             return true
@@ -211,13 +245,14 @@ export function App(): React.JSX.Element {
         e.preventDefault()
         dragDepth.current = 0
         setDragging(false)
-        void importFiles(Array.from(e.dataTransfer.files))
+        void importDropped(Array.from(e.dataTransfer.files))
       }}
     >
-      <Toolbar onImport={openPicker} onImportUrl={() => setUrlOpen(true)} onExport={() => setExportOpen(true)} stageSize={stageSize} />
+      <Toolbar onImport={openPicker} onImportUrl={() => setUrlOpen(true)} onImportFolders={() => void importFolders()} onExport={() => setExportOpen(true)} stageSize={stageSize} />
       <div className="body">
         <MediaPanel onImport={openPicker} onShortcuts={() => setShortcutsOpen(true)} />
         <main className="main" ref={stageRef}>
+          <SampleBar />
           <Viewer onImport={openPicker} onImportUrl={() => setUrlOpen(true)} />
           <Timeline />
           <Transport />
@@ -237,6 +272,7 @@ export function App(): React.JSX.Element {
         }}
       />
       {dragging && <div className="drop-overlay">松开以导入</div>}
+      {datasetDialog && <DatasetDialog scans={datasetDialog} />}
       {urlOpen && <UrlDialog onClose={() => setUrlOpen(false)} />}
       {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
       <TooltipLayer />

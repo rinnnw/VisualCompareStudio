@@ -26,6 +26,11 @@ export interface TrackMeta {
   /** Frame-exact decoding (WebCodecs) is available for this track. */
   exact: boolean
   source: SourceInfo
+  /** Dataset mode: the method (folder) this track shows, and the current sample's file name. */
+  methodId?: string
+  fileName?: string | null
+  /** Dataset mode: the method has no file for the current sample. */
+  missing?: boolean
 }
 
 export interface SourceInfo {

@@ -1,5 +1,6 @@
 import type { MediaKind, SourceInfo, TrackMeta } from './types'
 import type { PreparedMedia } from '../../../shared/media-types'
+import { IMAGE_EXT, VIDEO_EXT } from '../../../shared/media-ext'
 import { nextLabel } from './modes'
 import { estimateFps } from './time'
 import { ExactDecoder } from './exact'
@@ -20,8 +21,6 @@ export const fileRegistry = new Map<string, Blob>()
 /** Low-resolution proxies used for playback when many videos are active. */
 export const proxyRegistry = new Map<string, HTMLVideoElement>()
 
-const VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv|ogv|avi|mxf|ts|m2ts|mts|flv|wmv|y4m)$/i
-const IMAGE_EXT = /\.(png|jpe?g|webp|gif|bmp|avif|svg|ico|tiff?|heic|heif|exr|psd|dpx|jp2|j2k|qoi|hdr|tga|pfm)$/i
 const ISO_BMFF_EXT = /\.(mp4|m4v|mov)$/i
 
 export function detectKind(file: { name: string; type: string }): MediaKind | null {
@@ -224,95 +223,133 @@ function describeError(input: SourceInput, e: unknown): string {
 }
 
 /** Loads files into media elements / decoders and returns their metadata (labels assigned after `existing`). */
-export async function loadSources(inputs: SourceInput[], existing: TrackMeta[]): Promise<LoadResult> {
-  const tracks: TrackMeta[] = []
-  const errors: string[] = []
-  // Load in parallel (ffmpeg jobs and decoders work concurrently), but keep the input order.
-  const results = await Promise.allSettled(
-    inputs.map(async (input): Promise<Loaded> => {
-      let path = input.path ?? (input.file && window.vcs ? window.vcs.getPathForFile(input.file) : '')
-      // Pasted / browser-dragged data has no file on disk: store it so ffmpeg can read it and
-      // projects can refer to it.
-      if (!path && input.file && window.vcs) path = await window.vcs.saveTemp(await input.file.arrayBuffer(), input.name)
-      if (path && window.vcs) return loadViaElectron(path)
-      if (input.file) return loadViaBrowser(input.file)
-      throw new Error('找不到文件')
-    })
-  )
-  for (let i = 0; i < inputs.length; i++) {
-    const r = results[i]
-    if (r.status === 'rejected') {
-      errors.push(describeError(inputs[i], r.reason))
-      continue
-    }
-    const l = r.value
-    const id = newId()
-    const file = inputs[i].file
-    if (!l.path && file) fileRegistry.set(id, file)
-    const width = l.el instanceof HTMLVideoElement ? l.el.videoWidth : l.el.naturalWidth
-    const height = l.el instanceof HTMLVideoElement ? l.el.videoHeight : l.el.naturalHeight
-    let fps = 30
-    let fpsSource: TrackMeta['fpsSource'] = 'default'
-    let exact = false
-    if (l.el instanceof HTMLVideoElement) {
-      const dec = l.bytes ? await ExactDecoder.open(l.bytes).catch(() => null) : null
-      if (dec) {
-        exactRegistry.set(id, dec)
-        exact = true
-        fps = dec.fps
-        fpsSource = 'container'
-      } else if (l.probeFps) {
-        fps = l.probeFps
-        fpsSource = 'container'
-      } else {
-        const measured = await measureFps(l.el)
-        if (measured) {
-          fps = measured
-          fpsSource = 'measured'
-        }
+/** A decoded file, ready to be attached to a track. */
+export interface LoadedMedia {
+  el: MediaElement
+  exact: ExactDecoder | null
+  file: Blob | null
+  /** Track fields that depend on the file. */
+  meta: Pick<TrackMeta, 'kind' | 'width' | 'height' | 'duration' | 'fps' | 'fpsSource' | 'thumbnail' | 'sizeBytes' | 'path' | 'exact' | 'source'>
+}
+
+/** Loads one file (ffmpeg pipeline in Electron, the browser otherwise). */
+export async function loadMedia(input: SourceInput): Promise<LoadedMedia> {
+  let path = input.path ?? (input.file && window.vcs ? window.vcs.getPathForFile(input.file) : '')
+  // Pasted / browser-dragged data has no file on disk: store it so ffmpeg can read it and
+  // projects can refer to it.
+  if (!path && input.file && window.vcs) path = await window.vcs.saveTemp(await input.file.arrayBuffer(), input.name)
+  let l: Loaded
+  if (path && window.vcs) l = await loadViaElectron(path)
+  else if (input.file) l = await loadViaBrowser(input.file)
+  else throw new Error('找不到文件')
+
+  const width = l.el instanceof HTMLVideoElement ? l.el.videoWidth : l.el.naturalWidth
+  const height = l.el instanceof HTMLVideoElement ? l.el.videoHeight : l.el.naturalHeight
+  let fps = 30
+  let fpsSource: TrackMeta['fpsSource'] = 'default'
+  let exact: ExactDecoder | null = null
+  if (l.el instanceof HTMLVideoElement) {
+    exact = l.bytes ? await ExactDecoder.open(l.bytes).catch(() => null) : null
+    if (exact) {
+      fps = exact.fps
+      fpsSource = 'container'
+    } else if (l.probeFps) {
+      fps = l.probeFps
+      fpsSource = 'container'
+    } else {
+      const measured = await measureFps(l.el)
+      if (measured) {
+        fps = measured
+        fpsSource = 'measured'
       }
     }
-    const { label, color } = nextLabel([...existing, ...tracks])
-    mediaRegistry.set(id, l.el)
-    tracks.push({
-      id,
-      label,
-      color,
-      name: inputs[i].name,
+  }
+  return {
+    el: l.el,
+    exact,
+    file: !l.path && input.file ? input.file : null,
+    meta: {
       kind: l.kind,
       width,
       height,
       duration: l.el instanceof HTMLVideoElement && Number.isFinite(l.el.duration) ? l.el.duration : 0,
       fps,
       fpsSource,
-      visible: true,
       thumbnail: makeThumbnail(l.el, width, height),
       sizeBytes: l.size,
       path: l.path,
-      offset: 0,
-      exact,
+      exact: exact !== null,
       source: l.source
-    })
+    }
+  }
+}
+
+/** Puts loaded media into the registries under track `id` (replacing whatever was there). */
+export function attachMedia(id: string, m: LoadedMedia): void {
+  detachMedia(id)
+  mediaRegistry.set(id, m.el)
+  if (m.exact) exactRegistry.set(id, m.exact)
+  if (m.file) fileRegistry.set(id, m.file)
+}
+
+/** Removes track `id` from the registries and returns what was attached (without disposing it). */
+export function detachMedia(id: string): LoadedMedia | null {
+  const el = mediaRegistry.get(id)
+  if (!el) return null
+  const out: LoadedMedia = { el, exact: exactRegistry.get(id) ?? null, file: fileRegistry.get(id) ?? null, meta: null as never }
+  mediaRegistry.delete(id)
+  exactRegistry.delete(id)
+  fileRegistry.delete(id)
+  const proxy = proxyRegistry.get(id)
+  if (proxy) {
+    proxyRegistry.delete(id)
+    disposeElement(proxy)
+  }
+  forgetInfo(id)
+  if (el instanceof HTMLVideoElement) el.pause()
+  return out
+}
+
+function disposeElement(el: MediaElement): void {
+  if (el.src.startsWith('blob:')) URL.revokeObjectURL(el.src)
+  if (el instanceof HTMLVideoElement) {
+    el.pause()
+    el.removeAttribute('src')
+    el.load()
+  }
+}
+
+/** Frees decoded media that is no longer attached anywhere. */
+export function disposeLoaded(m: LoadedMedia): void {
+  m.exact?.close()
+  disposeElement(m.el)
+}
+
+/** Loads files into media elements / decoders and returns their metadata (labels assigned after `existing`). */
+export async function loadSources(inputs: SourceInput[], existing: TrackMeta[]): Promise<LoadResult> {
+  const tracks: TrackMeta[] = []
+  const errors: string[] = []
+  // Load in parallel (ffmpeg jobs and decoders work concurrently), but keep the input order.
+  const results = await Promise.allSettled(inputs.map((input) => loadMedia(input)))
+  for (let i = 0; i < inputs.length; i++) {
+    const r = results[i]
+    if (r.status === 'rejected') {
+      errors.push(describeError(inputs[i], r.reason))
+      continue
+    }
+    const id = newId()
+    attachMedia(id, r.value)
+    const { label, color } = nextLabel([...existing, ...tracks])
+    tracks.push({ id, label, color, name: inputs[i].name, visible: true, offset: 0, ...r.value.meta })
   }
   return { tracks, errors }
 }
 
+export { describeError }
+
 export function disposeMedia(id: string): void {
-  fileRegistry.delete(id)
-  forgetInfo(id)
-  exactRegistry.get(id)?.close()
-  exactRegistry.delete(id)
-  for (const reg of [mediaRegistry, proxyRegistry] as Map<string, MediaElement>[]) {
-    const el = reg.get(id)
-    if (!el) continue
-    reg.delete(id)
-    if (el.src.startsWith('blob:')) URL.revokeObjectURL(el.src)
-    if (el instanceof HTMLVideoElement) {
-      el.pause()
-      el.removeAttribute('src')
-      el.load()
-    }
-  }
+  const m = detachMedia(id)
+  if (m) disposeLoaded(m)
 }
 
 /** Names a pasted file that came without one (screenshots in the clipboard are all "image.png"). */

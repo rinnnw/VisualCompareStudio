@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { MediaService, registerMediaScheme } from './media-service'
 import { ExportManager } from './export'
 import { registerIpc } from './ipc'
+import { captureOpenRequests, handleSecondInstance } from './projects'
 
 // Without a usable GPU (VMs, Remote Desktop, blocklisted drivers) Chromium no longer falls back
 // to software WebGL on its own, and the viewer needs WebGL2. The app only runs its own bundled
@@ -63,7 +64,9 @@ function buildMenu(): void {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  captureOpenRequests()
+  app.on('second-instance', (_e, argv) => {
+    handleSecondInstance(argv)
     const [win] = BrowserWindow.getAllWindows()
     if (win) {
       if (win.isMinimized()) win.restore()
