@@ -47,6 +47,14 @@ export function SampleBar(): React.JSX.Element | null {
       )}
       <span className="grow" />
       <IconButton
+        icon="image"
+        label="对比图"
+        tip="把选中的样本和方法排成一张对比图（论文 figure / PPT）"
+        onClick={() => useStore.getState().setFigureOpen(true)}
+        className="sm"
+        data-testid="open-figure"
+      />
+      <IconButton
         icon="chart"
         label="数据集指标"
         tip="整个数据集的 PSNR / SSIM / LPIPS / NIQE，导入 CSV，导出 CSV / LaTeX"

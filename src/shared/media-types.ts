@@ -75,6 +75,8 @@ export interface ProjectFile {
   audioIndex: number
   settings: Record<string, unknown>
   dataset?: ProjectDataset
+  /** Comparison figure settings (renderer type FigureSpec). */
+  figure?: unknown
 }
 
 export interface ProjectDataset {
@@ -156,4 +158,6 @@ export interface VcsApi {
   showItemInFolder: (path: string) => void
   /** LPIPS ONNX model and the onnxruntime wasm binary (shipped with the app). */
   iqaAssets: () => Promise<{ model: ArrayBuffer; wasm: ArrayBuffer }>
+  /** Prints an SVG figure to a one-page PDF of the same size (px at 96 dpi). */
+  figurePdf: (svg: string, width: number, height: number) => Promise<ArrayBuffer>
 }

@@ -5,6 +5,7 @@ import { useStore, type AppState } from '../store'
 import type { OpenedProject, ProjectDataset, ProjectFile } from '../../../shared/media-types'
 import type { Alignment, DiffSettings, ViewMode, ViewState } from './types'
 import type { MetricsTable } from './metricsTable'
+import type { FigureSpec } from './figure'
 
 /** An alignment with its tracks named by stable keys: `#3` = 4th saved file, `ds-m1` = dataset method m1. */
 interface SavedAlignment {
@@ -109,7 +110,8 @@ export function buildProject(s: AppState): { project: ProjectFile; skipped: stri
       referenceIndex: saved.findIndex((t) => t.id === s.referenceId),
       audioIndex: saved.findIndex((t) => t.id === s.audioId),
       settings: settings as unknown as Record<string, unknown>,
-      dataset
+      dataset,
+      figure: s.figure ?? undefined
     },
     skipped
   }
@@ -211,7 +213,8 @@ export async function applyProject(opened: { project: ProjectFile; missing: stri
       loop: settings.loop ?? true,
       rate: settings.rate ?? 1,
       alignments,
-      alignOn: settings.alignOn ?? true
+      alignOn: settings.alignOn ?? true,
+      figure: (project.figure as FigureSpec | undefined) ?? null
     })
     const pair = settings.pairKeys
       ? [idOf(settings.pairKeys[0]), idOf(settings.pairKeys[1])]
@@ -380,7 +383,8 @@ const persisted = (s: AppState): unknown[] => [
   s.dataset,
   s.sampleIndex,
   s.datasetAlignments,
-  s.datasetMetrics
+  s.datasetMetrics,
+  s.figure
 ]
 
 async function autosaveNow(): Promise<void> {

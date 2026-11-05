@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { isMediaFile } from '../shared/media-ext'
 import { ExportManager } from './export'
@@ -12,6 +13,34 @@ export function registerIpc(media: MediaService, exporter: ExportManager): void 
     BrowserWindow.fromWebContents(e.sender) ?? undefined
 
   registerProjectIpc()
+
+  // Figure → PDF: Chromium prints the figure's SVG (vector text with embedded fonts, any script).
+  ipcMain.handle('figure:pdf', async (_e, svg: string, width: number, height: number) => {
+    const dir = await mkdtemp(join(tmpdir(), 'vcs-figure-'))
+    const html = join(dir, 'figure.html')
+    const w = Math.max(1, Number(width))
+    const h = Math.max(1, Number(height))
+    await writeFile(
+      html,
+      `<!doctype html><meta charset="utf-8"><style>@page{size:${w}px ${h}px;margin:0}html,body{margin:0;padding:0}svg{display:block}</style>${String(svg)}`,
+      'utf8'
+    )
+    const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } })
+    try {
+      await win.loadFile(html)
+      // 96 px per inch, as CSS
+      const pdf = await win.webContents.printToPDF({
+        pageSize: { width: w / 96, height: h / 96 },
+        margins: { top: 0, bottom: 0, left: 0, right: 0 },
+        printBackground: true,
+        preferCSSPageSize: true
+      })
+      return pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength)
+    } finally {
+      win.destroy()
+      void rm(dir, { recursive: true, force: true })
+    }
+  })
 
   // LPIPS network and the onnxruntime WebAssembly binary. Packaged: <resources>/models (see
   // electron-builder.yml extraResources); development: straight from the repository.
