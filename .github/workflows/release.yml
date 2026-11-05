@@ -42,18 +42,23 @@ jobs:
           if [ -n "$CSC_LINK" ]; then
             node scripts/dist-mac.mjs
           else
-            # No Developer ID certificate: ad-hoc sign so the app runs on Apple Silicon
+            # No Developer ID certificate: drop the empty secret variables (electron-builder treats
+            # an empty CSC_LINK as a path) and ad-hoc sign so the app runs on Apple Silicon
             # (users open it once with right-click → Open).
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
             export CSC_IDENTITY_AUTO_DISCOVERY=false
             node scripts/dist-mac.mjs -c.mac.identity=- -c.mac.hardenedRuntime=false
           fi
 
       - name: Build Windows installer
         if: matrix.target == 'win'
+        shell: bash
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-        run: npm run dist:win
+        run: |
+          if [ -z "$CSC_LINK" ]; then unset CSC_LINK CSC_KEY_PASSWORD; fi
+          npm run dist:win
 
       - uses: actions/upload-artifact@v4
         with:
