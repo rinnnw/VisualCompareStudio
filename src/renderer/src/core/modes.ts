@@ -2,7 +2,7 @@ import { bestGridShape, gridShape, layoutCells } from './layout'
 import type { Cell, TrackMeta, ViewMode } from './types'
 
 export const MAX_TRACKS = 16
-/** Above this many simultaneous videos playback may stutter until proxies land (P2). */
+/** Above this many simultaneous videos playback may stutter without proxies. */
 export const SMOOTH_VIDEO_LIMIT = 9
 
 export interface ModeInputs {

@@ -11,6 +11,8 @@ asarUnpack:
   - node_modules/ffmpeg-static/ffmpeg
   - node_modules/ffmpeg-static/ffmpeg.exe
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+# Installers are uploaded as CI artifacts; nothing is published automatically.
+publish: null
 
 mac:
   category: public.app-category.video

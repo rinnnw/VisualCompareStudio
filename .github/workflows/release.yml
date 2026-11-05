@@ -27,7 +27,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Build installers
-        run: npm run dist:${{ matrix.target }} -- --publish never
+        run: npm run dist:${{ matrix.target }}
         env:
           # Optional code signing. Leave the secrets unset to produce unsigned builds.
           CSC_LINK: ${{ secrets.CSC_LINK }}
