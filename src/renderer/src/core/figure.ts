@@ -1,0 +1,325 @@
+/**
+ * Comparison figures: samples × methods grids with labels, zoomed regions (ROIs) and metric
+ * values. `layoutFigure` turns a spec into positioned items (images with crop rectangles, boxes,
+ * text); the PNG, SVG, PDF and PPTX writers all draw those same items, so every format matches.
+ */
+
+/** Normalised rectangle (0–1) in the image's own frame. */
+export interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface Roi extends Rect {
+  color: string
+}
+
+export type FontFamily = 'sans' | 'serif'
+
+export interface FigureSpec {
+  /** Sample keys in figure order (rows, or columns when transposed). */
+  samples: string[]
+  /** Method ids in figure order (columns, or rows when transposed). */
+  methods: string[]
+  transpose: boolean
+  /** Width of one cell in px (height of a row when transposed). */
+  cellSize: number
+  gap: number
+  /** Outer margin in px. */
+  padding: number
+  background: 'white' | 'transparent'
+  font: FontFamily
+  fontSize: number
+  /** Method names: once as headers, under every image, or not at all. */
+  methodLabels: 'header' | 'caption' | 'none'
+  /** Sample labels beside each row (column headers when transposed). */
+  sampleLabels: 'name' | 'letter' | 'none'
+  /** Metric keys shown under each image (e.g. ['psnr', 'ssim'] → "31.25 / 0.8921"). */
+  metrics: string[]
+  /** Best value per sample: bold red, second: blue (common in papers). */
+  highlight: 'color' | 'bold' | 'none'
+  /** ROIs per sample key, in the sample's reference-image frame. */
+  rois: Record<string, Roi[]>
+  /** Where zoomed ROIs go: under the image (side by side) or as an inset in a corner. */
+  roiLayout: 'below' | 'inset'
+  /** Inset width as a fraction of the cell. */
+  insetScale: number
+  roiLineWidth: number
+  /** Nearest-neighbour keeps zoomed pixels sharp (honest for SR comparisons). */
+  zoomSmoothing: boolean
+}
+
+export const ROI_COLORS = ['#e53935', '#43a047', '#1e88e5', '#fdd835']
+
+export const DEFAULT_FIGURE: Omit<FigureSpec, 'samples' | 'methods'> = {
+  transpose: false,
+  cellSize: 320,
+  gap: 6,
+  padding: 8,
+  background: 'white',
+  font: 'serif',
+  fontSize: 18,
+  methodLabels: 'caption',
+  sampleLabels: 'none',
+  metrics: [],
+  highlight: 'color',
+  rois: {},
+  roiLayout: 'below',
+  insetScale: 0.42,
+  roiLineWidth: 3,
+  zoomSmoothing: false
+}
+
+export type FigureItem =
+  | { type: 'image'; sample: string; method: string; crop: Rect; x: number; y: number; w: number; h: number; zoom: boolean }
+  | { type: 'rect'; x: number; y: number; w: number; h: number; color: string; lineWidth: number }
+  | {
+      type: 'text'
+      x: number
+      y: number
+      text: string
+      size: number
+      align: 'center' | 'left' | 'right'
+      bold?: boolean
+      color?: string
+      /** Rotated 90° counter-clockwise around (x, y) (row labels). */
+      vertical?: boolean
+      /** Optional runs with their own style (metric values with highlights). */
+      runs?: { text: string; bold?: boolean; color?: string }[]
+    }
+
+export interface FigureLayout {
+  width: number
+  height: number
+  items: FigureItem[]
+}
+
+/** Size in px of each sample's reference image (sets the cell aspect ratio). */
+export type SampleSizes = Record<string, { w: number; h: number }>
+
+/** Metric values per cell, each with its rank among the methods of that sample (1 best, 2 second). */
+export interface CellMetrics {
+  parts: (sample: string, method: string) => { text: string; rank: 1 | 2 | null }[] | null
+}
+
+export const fontStack = (f: FontFamily): string =>
+  f === 'serif'
+    ? "'Times New Roman', Times, 'Nimbus Roman', 'Songti SC', SimSun, serif"
+    : "Arial, Helvetica, 'Liberation Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+
+const LINE = 1.3
+
+const letter = (i: number): string => `(${String.fromCharCode(97 + (i % 26))})`
+
+/** Pixel aspect (w/h) of a normalised rectangle on an image of the given size. */
+const rectAspect = (r: Rect, size: { w: number; h: number }): number => (r.w * size.w) / Math.max(1e-9, r.h * size.h)
+
+/**
+ * Places everything. Non-transposed: one row per sample (its height follows the sample's aspect
+ * ratio), one column per method. Transposed: one column per sample, one row per method.
+ */
+export function layoutFigure(
+  spec: FigureSpec,
+  sizes: SampleSizes,
+  names: { sample: (key: string) => string; method: (id: string) => string },
+  metrics?: CellMetrics
+): FigureLayout {
+  const items: FigureItem[] = []
+  const fs = spec.fontSize
+  const lineH = fs * LINE
+  const gap = spec.gap
+  const showMetrics = !!metrics && spec.metrics.length > 0
+  const captionLines = (spec.methodLabels === 'caption' ? 1 : 0) + (showMetrics ? 1 : 0)
+  const captionH = captionLines ? captionLines * lineH + gap / 2 : 0
+  const headerH = spec.methodLabels === 'header' || (spec.transpose && spec.sampleLabels !== 'none') ? lineH + gap / 2 : 0
+  const sideW = (!spec.transpose && spec.sampleLabels !== 'none') || (spec.transpose && spec.methodLabels === 'header') ? lineH + gap / 2 : 0
+
+  const size = (s: string): { w: number; h: number } => sizes[s] ?? { w: 4, h: 3 }
+  /** Image box size for a sample: fixed width (rows) or fixed height (transposed columns). */
+  const imageBox = (s: string): { w: number; h: number } => {
+    const a = size(s).w / size(s).h
+    return spec.transpose ? { w: spec.cellSize * a, h: spec.cellSize } : { w: spec.cellSize, h: spec.cellSize / a }
+  }
+  /** Extra height under the image for zoomed ROIs ('below' layout). */
+  const roiBand = (s: string, boxW: number): number => {
+    const rois = spec.rois[s] ?? []
+    if (spec.roiLayout !== 'below' || !rois.length) return 0
+    const each = (boxW - gap * (rois.length - 1)) / rois.length
+    return gap + Math.max(...rois.map((r) => each / rectAspect(r, size(s))))
+  }
+
+  const cellOf = (s: string): { w: number; imageH: number; h: number } => {
+    const box = imageBox(s)
+    const band = roiBand(s, box.w)
+    return { w: box.w, imageH: box.h, h: box.h + band + captionH }
+  }
+
+  const placeCell = (s: string, m: string, x: number, y: number): void => {
+    const c = cellOf(s)
+    const sz = size(s)
+    items.push({ type: 'image', sample: s, method: m, crop: { x: 0, y: 0, w: 1, h: 1 }, x, y, w: c.w, h: c.imageH, zoom: false })
+    const rois = spec.rois[s] ?? []
+    const lw = spec.roiLineWidth
+    for (const r of rois) items.push({ type: 'rect', x: x + r.x * c.w, y: y + r.y * c.imageH, w: r.w * c.w, h: r.h * c.imageH, color: r.color, lineWidth: lw })
+    if (rois.length && spec.roiLayout === 'below') {
+      const each = (c.w - gap * (rois.length - 1)) / rois.length
+      const bandH = roiBand(s, c.w) - gap
+      rois.forEach((r, i) => {
+        const a = rectAspect(r, sz)
+        // fit the ROI's aspect inside each slot, centred
+        let w = each
+        let h = w / a
+        if (h > bandH) {
+          h = bandH
+          w = h * a
+        }
+        const zx = x + i * (each + gap) + (each - w) / 2
+        const zy = y + c.imageH + gap + (bandH - h) / 2
+        items.push({ type: 'image', sample: s, method: m, crop: r, x: zx, y: zy, w, h, zoom: true })
+        items.push({ type: 'rect', x: zx, y: zy, w, h, color: r.color, lineWidth: lw })
+      })
+    } else if (rois.length) {
+      // insets in the bottom corners (first right, second left, then top corners)
+      const corners = [
+        [1, 1],
+        [0, 1],
+        [1, 0],
+        [0, 0]
+      ]
+      rois.slice(0, 4).forEach((r, i) => {
+        const a = rectAspect(r, sz)
+        let w = c.w * spec.insetScale
+        let h = w / a
+        if (h > c.imageH * 0.6) {
+          h = c.imageH * 0.6
+          w = h * a
+        }
+        const [cx, cy] = corners[i]
+        const zx = cx ? x + c.w - w - lw / 2 : x + lw / 2
+        const zy = cy ? y + c.imageH - h - lw / 2 : y + lw / 2
+        items.push({ type: 'image', sample: s, method: m, crop: r, x: zx, y: zy, w, h, zoom: true })
+        items.push({ type: 'rect', x: zx, y: zy, w, h, color: r.color, lineWidth: lw })
+      })
+    }
+    // caption: method name, then metric values
+    let ty = y + c.h - captionH + gap / 2 + fs
+    const cx = x + c.w / 2
+    if (spec.methodLabels === 'caption') {
+      items.push({ type: 'text', x: cx, y: ty, text: names.method(m), size: fs, align: 'center' })
+      ty += lineH
+    }
+    if (showMetrics) {
+      const parts = metrics!.parts(s, m)
+      if (parts) {
+        const runs: NonNullable<Extract<FigureItem, { type: 'text' }>['runs']> = []
+        parts.forEach((p, i) => {
+          if (i) runs.push({ text: ' / ' })
+          const style =
+            spec.highlight === 'none' || !p.rank
+              ? {}
+              : spec.highlight === 'bold'
+                ? { bold: p.rank === 1 }
+                : { bold: p.rank === 1, color: p.rank === 1 ? '#d32f2f' : '#1565c0' }
+          runs.push({ text: p.text, ...style })
+        })
+        items.push({ type: 'text', x: cx, y: ty, text: runs.map((r) => r.text).join(''), size: fs * 0.9, align: 'center', runs })
+      }
+    }
+  }
+
+  const P = spec.padding
+  let width = 0
+  let height = 0
+  if (!spec.transpose) {
+    // rows = samples
+    const colW = spec.cellSize
+    const x0 = P + sideW
+    let y = P + headerH
+    if (headerH)
+      spec.methods.forEach((m, j) => items.push({ type: 'text', x: x0 + j * (colW + gap) + colW / 2, y: P + fs, text: names.method(m), size: fs, align: 'center' }))
+    spec.samples.forEach((s, i) => {
+      const c = cellOf(s)
+      spec.methods.forEach((m, j) => placeCell(s, m, x0 + j * (colW + gap), y))
+      if (sideW) {
+        const label = spec.sampleLabels === 'letter' ? letter(i) : names.sample(s)
+        items.push({ type: 'text', x: P + fs, y: y + c.imageH / 2, text: label, size: fs, align: 'center', vertical: true })
+      }
+      y += c.h + (i < spec.samples.length - 1 ? gap : 0)
+    })
+    width = x0 + spec.methods.length * colW + (spec.methods.length - 1) * gap + P
+    height = y + P
+  } else {
+    // columns = samples, rows = methods
+    const cols = spec.samples.map((s) => cellOf(s))
+    const rowH = Math.max(...cols.map((c) => c.h))
+    const x0 = P + sideW
+    const y0 = P + headerH
+    let x = x0
+    spec.samples.forEach((s, j) => {
+      const c = cols[j]
+      if (headerH && spec.sampleLabels !== 'none')
+        items.push({ type: 'text', x: x + c.w / 2, y: P + fs, text: spec.sampleLabels === 'letter' ? letter(j) : names.sample(s), size: fs, align: 'center' })
+      spec.methods.forEach((m, i) => placeCell(s, m, x, y0 + i * (rowH + gap)))
+      x += c.w + (j < spec.samples.length - 1 ? gap : 0)
+    })
+    if (sideW)
+      spec.methods.forEach((m, i) =>
+        items.push({ type: 'text', x: P + fs, y: y0 + i * (rowH + gap) + spec.cellSize / 2, text: names.method(m), size: fs, align: 'center', vertical: true })
+      )
+    width = x + P
+    height = y0 + spec.methods.length * rowH + (spec.methods.length - 1) * gap + P
+  }
+  return { width: Math.ceil(width), height: Math.ceil(height), items }
+}
+
+/** Keeps a dragged ROI inside the image and at least a few pixels big. */
+export function clampRoi(r: Rect, size: { w: number; h: number }, minPx = 4): Rect {
+  const minW = minPx / size.w
+  const minH = minPx / size.h
+  const w = Math.min(1, Math.max(minW, r.w))
+  const h = Math.min(1, Math.max(minH, r.h))
+  return { x: Math.min(1 - w, Math.max(0, r.x)), y: Math.min(1 - h, Math.max(0, r.y)), w, h }
+}
+
+/** Metric values and per-metric ranks (within each sample) from any lookup. */
+export function cellMetrics(
+  keys: string[],
+  lookup: (sample: string, method: string, key: string) => number | undefined,
+  defs: Record<string, { digits: number; higherBetter: boolean; fullReference: boolean }>,
+  methods: string[],
+  referenceMethod: string | null
+): CellMetrics {
+  const fmt = (v: number | undefined, d: number): string => (v === undefined || Number.isNaN(v) ? '–' : Number.isFinite(v) ? v.toFixed(d) : '∞')
+  const cache = new Map<string, Map<string, 1 | 2>>()
+  /** method → rank for one sample and metric; ties (at the shown precision) share a rank */
+  const ranks = (sample: string, key: string): Map<string, 1 | 2> => {
+    const ck = `${sample}\n${key}`
+    let r = cache.get(ck)
+    if (r) return r
+    r = new Map()
+    const def = defs[key]
+    if (def) {
+      const vals = methods
+        .filter((m) => !(def.fullReference && m === referenceMethod))
+        .map((m) => ({ m, v: lookup(sample, m, key) }))
+        .filter((x): x is { m: string; v: number } => x.v !== undefined && Number.isFinite(x.v))
+        .map((x) => ({ ...x, v: Number(x.v.toFixed(def.digits)) }))
+      const uniq = [...new Set(vals.map((x) => x.v))].sort((a, b) => (def.higherBetter ? b - a : a - b))
+      if (uniq.length > 1) for (const x of vals) if (x.v === uniq[0]) r.set(x.m, 1)
+      if (uniq.length > 2) for (const x of vals) if (x.v === uniq[1]) r.set(x.m, 2)
+    }
+    cache.set(ck, r)
+    return r
+  }
+  return {
+    parts: (s, m) => {
+      const shown = keys.filter((k) => !(defs[k]?.fullReference && m === referenceMethod))
+      if (!shown.length) return null
+      const vals = shown.map((k) => lookup(s, m, k))
+      if (vals.every((v) => v === undefined)) return null
+      return shown.map((k, i) => ({ text: fmt(vals[i], defs[k]?.digits ?? 3), rank: ranks(s, k).get(m) ?? null }))
+    }
+  }
+}

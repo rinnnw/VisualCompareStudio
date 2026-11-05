@@ -319,6 +319,13 @@ export function Toolbar({
       <span className="divider" />
 
       <div className="tools">
+        <IconButton
+          icon="image"
+          tip="对比图：行 = 样本、列 = 方法，局部放大、指标，导出 PNG / SVG / PDF / PPTX"
+          disabled={n === 0 && !s.dataset}
+          onClick={() => s.setFigureOpen(true)}
+          data-testid="figure-open"
+        />
         <IconButton icon="download" tip="导出视频或截图" kbd={`${MOD}+E`} disabled={n === 0} onClick={onExport} data-testid="export-open" />
       </div>
 

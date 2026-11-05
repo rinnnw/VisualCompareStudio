@@ -185,5 +185,5 @@ export function closeDataset(): void {
   cache.clear()
   shownIndex = -1
   switching++
-  useStore.setState({ dataset: null, datasetMetrics: null, metricsTableOpen: false, tracks: [], sampleIndex: 0, datasetAlignments: {}, alignments: {}, referenceId: null, audioId: null, metrics: null })
+  useStore.setState({ dataset: null, datasetMetrics: null, metricsTableOpen: false, figure: null, figureOpen: false, tracks: [], sampleIndex: 0, datasetAlignments: {}, alignments: {}, referenceId: null, audioId: null, metrics: null })
 }

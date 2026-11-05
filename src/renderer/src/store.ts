@@ -4,6 +4,7 @@ import { activeTracks, availableModes, effectiveReference, MAX_TRACKS, shuffled 
 import type { Alignment, DiffSettings, DisplaySettings, TrackMeta, ViewMode, ViewState } from './core/types'
 import type { Dataset, FolderScan } from './core/dataset'
 import type { MetricsTable } from './core/metricsTable'
+import type { FigureSpec } from './core/figure'
 import type { ProjectFile, RecentProject } from '../../shared/media-types'
 import type { MetricResult } from './core/metrics'
 import { DEFAULT_VIEW } from './core/view'
@@ -57,6 +58,9 @@ export interface AppState {
   /** Dataset metrics (computed over all samples and / or imported from CSV). */
   datasetMetrics: MetricsTable | null
   metricsTableOpen: boolean
+  /** Comparison figure settings (saved with the project). */
+  figure: FigureSpec | null
+  figureOpen: boolean
   /** The open project file; null for a quick compare (autosaved as the last session only). */
   project: { path: string; name: string } | null
   saveStatus: 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
@@ -119,6 +123,7 @@ export interface AppState {
   setDataset: (ds: Dataset | null) => void
   setDatasetDialog: (scans: FolderScan[] | null) => void
   setPanelTab: (tab: 'tracks' | 'samples') => void
+  setFigureOpen: (open: boolean) => void
   setAlignOn: (on: boolean) => void
   setAlignOpen: (open: boolean) => void
   setAlignRotation: (on: boolean) => void
@@ -193,6 +198,8 @@ export const useStore = create<AppState>()((set, get) => ({
   panelTab: 'tracks',
   datasetMetrics: null,
   metricsTableOpen: false,
+  figure: null,
+  figureOpen: false,
   project: null,
   saveStatus: 'idle',
   relink: null,
@@ -334,6 +341,7 @@ export const useStore = create<AppState>()((set, get) => ({
   setDataset: (dataset) => set({ dataset, sampleIndex: 0, datasetAlignments: {} }),
   setDatasetDialog: (datasetDialog) => set({ datasetDialog }),
   setPanelTab: (panelTab) => set({ panelTab }),
+  setFigureOpen: (figureOpen) => set({ figureOpen }),
   setAlignOpen: (alignOpen) => set({ alignOpen }),
   setAlignRotation: (alignRotation) => set({ alignRotation }),
   setAlignStatus: (id, st) =>
