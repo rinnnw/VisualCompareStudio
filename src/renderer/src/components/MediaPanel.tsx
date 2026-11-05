@@ -212,6 +212,7 @@ export function MediaPanel({ onImport }: { onImport: () => void }): React.JSX.El
           <dt>双击</dt><dd>放大单格 / 返回</dd>
           <dt>Ctrl/⌘ + 点两格</dt><dd>这两路进入滑块</dd>
           <dt>Esc</dt><dd>返回</dd>
+          <dt>A</dt><dd>开 / 关画面对齐（对比对齐前后）</dd>
           <dt>P · N</dt><dd>取色（像素检查） · 文件信息</dd>
           <dt>C</dt><dd>切换通道：RGB → R → G → B → Alpha → 亮度</dd>
           <dt>I · B</dt><dd>指标面板 · 盲测 / 揭晓 / 结束</dd>

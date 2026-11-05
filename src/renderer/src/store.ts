@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import { activeTracks, availableModes, effectiveReference, MAX_TRACKS, shuffled } from './core/modes'
-import type { DiffSettings, DisplaySettings, TrackMeta, ViewMode, ViewState } from './core/types'
+import type { Alignment, DiffSettings, DisplaySettings, TrackMeta, ViewMode, ViewState } from './core/types'
 import type { MetricResult } from './core/metrics'
 import { DEFAULT_VIEW } from './core/view'
 
@@ -42,6 +42,13 @@ export interface AppState {
   /** Blind test: tracks shown in a shuffled order with names hidden until revealed. */
   blind: { on: boolean; revealed: boolean; order: string[] }
   metricsOpen: boolean
+  /** Per-track alignment onto the reference, and whether alignment is applied. */
+  alignments: Record<string, Alignment>
+  alignOn: boolean
+  alignOpen: boolean
+  alignRotation: boolean
+  /** Transient per-track state of automatic alignment (absent = idle). */
+  alignStatus: Record<string, { state: 'running' | 'failed'; reason?: string }>
   inspectorOn: boolean
   infoOpen: boolean
   /** Latest metrics per target track (vs the reference), or null while stale. */
@@ -82,6 +89,11 @@ export interface AppState {
   revealBlind: () => void
   stopBlind: () => void
   setMetricsOpen: (open: boolean) => void
+  setAlignment: (id: string, a: Alignment | null) => void
+  setAlignOn: (on: boolean) => void
+  setAlignOpen: (open: boolean) => void
+  setAlignRotation: (on: boolean) => void
+  setAlignStatus: (id: string, st: { state: 'running' | 'failed'; reason?: string } | null) => void
   setInspectorOn: (on: boolean) => void
   setInfoOpen: (open: boolean) => void
   setMetrics: (m: AppState['metrics']) => void
@@ -144,6 +156,11 @@ export const useStore = create<AppState>()((set, get) => ({
   useProxies: false,
   blind: { on: false, revealed: false, order: [] },
   metricsOpen: false,
+  alignments: {},
+  alignOn: true,
+  alignOpen: false,
+  alignRotation: true,
+  alignStatus: {},
   inspectorOn: false,
   infoOpen: false,
   metrics: null,
@@ -166,8 +183,11 @@ export const useStore = create<AppState>()((set, get) => ({
   removeTrack: (id) =>
     set((s) => {
       const tracks = s.tracks.filter((t) => t.id !== id)
+      const alignments = { ...s.alignments }
+      delete alignments[id]
       return {
         tracks,
+        alignments,
         referenceId: s.referenceId === id ? (tracks[0]?.id ?? null) : s.referenceId,
         audioId: s.audioId === id ? (tracks.find((t) => t.kind === 'video')?.id ?? null) : s.audioId,
         pair: s.pair?.includes(id) ? null : s.pair,
@@ -259,6 +279,23 @@ export const useStore = create<AppState>()((set, get) => ({
   revealBlind: () => set((s) => ({ blind: { ...s.blind, revealed: true } })),
   stopBlind: () => set({ blind: { on: false, revealed: false, order: [] } }),
   setMetricsOpen: (metricsOpen) => set({ metricsOpen }),
+  setAlignment: (id, a) =>
+    set((s) => {
+      const alignments = { ...s.alignments }
+      if (a) alignments[id] = a
+      else delete alignments[id]
+      return { alignments }
+    }),
+  setAlignOn: (alignOn) => set({ alignOn }),
+  setAlignOpen: (alignOpen) => set({ alignOpen }),
+  setAlignRotation: (alignRotation) => set({ alignRotation }),
+  setAlignStatus: (id, st) =>
+    set((s) => {
+      const alignStatus = { ...s.alignStatus }
+      if (st) alignStatus[id] = st
+      else delete alignStatus[id]
+      return { alignStatus }
+    }),
   setInspectorOn: (inspectorOn) => set({ inspectorOn }),
   setInfoOpen: (infoOpen) => set({ infoOpen }),
   setMetrics: (metrics) => set({ metrics }),

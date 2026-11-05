@@ -70,10 +70,23 @@ describe('deltaEStats', () => {
   })
 })
 
+describe('masked metrics', () => {
+  it('ignores pixels where either image has no data', () => {
+    const b = texture.slice()
+    // garbage, but transparent → excluded
+    for (let i = 0; i < b.length / 2; i += 4) b.set([0, 255, 0, 0], i)
+    const m = computeMetrics(texture, b, W, H)
+    expect(m.psnr).toBe(Infinity)
+    expect(m.deltaEMean).toBe(0)
+    expect(m.coverage).toBeCloseTo(0.5, 2)
+    expect(m.ssim).toBeGreaterThan(0.99)
+  })
+})
+
 describe('computeMetrics', () => {
   it('bundles every metric', () => {
     const m = computeMetrics(texture, texture, W, H)
-    expect(m).toMatchObject({ psnr: Infinity, deltaEMean: 0, gridCols: 8, gridRows: 6 })
+    expect(m).toMatchObject({ psnr: Infinity, deltaEMean: 0, gridCols: 8, gridRows: 6, coverage: 1 })
     expect(m.ssim).toBeCloseTo(1, 6)
     expect(m.ssimGrid).toHaveLength(48)
   })

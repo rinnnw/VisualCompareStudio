@@ -1,4 +1,5 @@
-import type { TexSource } from '../gl/renderer'
+import { sourceSize, type TexSource } from '../gl/renderer'
+import { compose, invert, type Affine } from './alignmath'
 import { exactFrames } from './exactframes'
 import { mediaRegistry } from './media'
 
@@ -7,12 +8,33 @@ export function currentSource(id: string): TexSource | undefined {
   return exactFrames.frameFor(id) ?? mediaRegistry.get(id)
 }
 
-/** Draws a source into an RGBA buffer of the given size (bilinear scaling when sizes differ). */
-export function grabPixels(src: TexSource, w: number, h: number): Uint8ClampedArray<ArrayBuffer> {
+/**
+ * Draws a source into an RGBA buffer of the given size (bilinear scaling when sizes differ).
+ * With an alignment transform `m` (reference image → source image, normalised) the source is warped
+ * into the reference frame; pixels it doesn't cover stay transparent (alpha 0).
+ */
+export function grabPixels(
+  src: TexSource,
+  w: number,
+  h: number,
+  m?: Affine | null,
+  clip?: [number, number, number, number] | null
+): Uint8ClampedArray<ArrayBuffer> {
   const canvas = new OffscreenCanvas(w, h)
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(src as CanvasImageSource, 0, 0, w, h)
+  if (m) {
+    const { w: sw, h: sh } = sourceSize(src)
+    // source px → output px = diag(w,h) · m⁻¹ · diag(1/sw, 1/sh)
+    const t = compose([w, 0, 0, 0, h, 0], compose(invert(m), [1 / sw, 0, 0, 0, 1 / sh, 0]))
+    ctx.setTransform(t[0], t[3], t[1], t[4], t[2], t[5])
+    // only the content rectangle: letterbox bars count as "no data", not as black picture
+    const [x0, y0, x1, y1] = clip ?? [0, 0, 1, 1]
+    const r = [x0 * sw, y0 * sh, (x1 - x0) * sw, (y1 - y0) * sh] as const
+    ctx.drawImage(src as CanvasImageSource, r[0], r[1], r[2], r[3], r[0], r[1], r[2], r[3])
+  } else {
+    ctx.drawImage(src as CanvasImageSource, 0, 0, w, h)
+  }
   return ctx.getImageData(0, 0, w, h).data
 }
 

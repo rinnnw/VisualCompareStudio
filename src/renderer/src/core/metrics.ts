@@ -12,19 +12,30 @@ export interface MetricResult {
   ssimGrid: number[]
   gridCols: number
   gridRows: number
+  /** Share of pixels compared (both images have data; < 1 for aligned crops). */
+  coverage: number
 }
 
-/** PSNR over the RGB channels of two same-sized RGBA buffers. */
-export function psnr(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
+/** Pixels where both images have data (alpha > 0). Aligned targets are transparent outside their frame. */
+export function validMask(a: Uint8ClampedArray, b: Uint8ClampedArray): Uint8Array {
+  const m = new Uint8Array(a.length / 4)
+  for (let p = 0, i = 3; p < m.length; p++, i += 4) m[p] = a[i] > 0 && b[i] > 0 ? 1 : 0
+  return m
+}
+
+/** PSNR over the RGB channels of two same-sized RGBA buffers (only where `mask` is set, if given). */
+export function psnr(a: Uint8ClampedArray, b: Uint8ClampedArray, mask?: Uint8Array): number {
   let sum = 0
   let n = 0
   for (let i = 0; i < a.length; i += 4) {
+    if (mask && !mask[i >> 2]) continue
     const dr = a[i] - b[i]
     const dg = a[i + 1] - b[i + 1]
     const db = a[i + 2] - b[i + 2]
     sum += dr * dr + dg * dg + db * db
     n += 3
   }
+  if (n === 0) return NaN
   const mse = sum / n
   return mse === 0 ? Infinity : 10 * Math.log10((255 * 255) / mse)
 }
@@ -87,7 +98,8 @@ export function ssim(
   w: number,
   h: number,
   gridCols = 8,
-  gridRows = 6
+  gridRows = 6,
+  mask?: Uint8Array
 ): { mean: number; grid: number[] } {
   const k = gaussianKernel()
   const ab = new Float32Array(a.length)
@@ -114,6 +126,7 @@ export function ssim(
     const gy = Math.min(gridRows - 1, Math.floor((y / h) * gridRows))
     for (let x = border; x < w - border; x++) {
       const i = y * w + x
+      if (mask && !mask[i]) continue
       const m1 = mu1[i]
       const m2 = mu2[i]
       const v1 = s11[i] - m1 * m1
@@ -127,15 +140,16 @@ export function ssim(
       gN[g]++
     }
   }
-  return { mean: n ? sum / n : 1, grid: Array.from(gSum, (s, i) => (gN[i] ? s / gN[i] : 1)) }
+  return { mean: n ? sum / n : NaN, grid: Array.from(gSum, (s, i) => (gN[i] ? s / gN[i] : NaN)) }
 }
 
 /** CIEDE2000 mean and 95th percentile over at most `maxSamples` evenly spaced pixels. */
-export function deltaEStats(a: Uint8ClampedArray, b: Uint8ClampedArray, maxSamples = 200_000): { mean: number; p95: number } {
+export function deltaEStats(a: Uint8ClampedArray, b: Uint8ClampedArray, maxSamples = 200_000, mask?: Uint8Array): { mean: number; p95: number } {
   const pixels = a.length / 4
   const stride = Math.max(1, Math.floor(pixels / maxSamples))
   const values: number[] = []
   for (let p = 0; p < pixels; p += stride) {
+    if (mask && !mask[p]) continue
     const i = p * 4
     if (a[i] === b[i] && a[i + 1] === b[i + 1] && a[i + 2] === b[i + 2]) {
       values.push(0)
@@ -150,7 +164,26 @@ export function deltaEStats(a: Uint8ClampedArray, b: Uint8ClampedArray, maxSampl
 }
 
 export function computeMetrics(ref: Uint8ClampedArray, target: Uint8ClampedArray, w: number, h: number): MetricResult {
-  const s = ssim(luma(ref, w, h), luma(target, w, h), w, h)
-  const de = deltaEStats(ref, target)
-  return { psnr: psnr(ref, target), ssim: s.mean, deltaEMean: de.mean, deltaEP95: de.p95, ssimGrid: s.grid, gridCols: 8, gridRows: 6 }
+  const mask = validMask(ref, target)
+  let valid = 0
+  for (let i = 0; i < mask.length; i++) valid += mask[i]
+  const full = valid === mask.length
+  const m = full ? undefined : mask
+  const lr = luma(ref, w, h)
+  const lt = luma(target, w, h)
+  // SSIM windows straddling the edge of the covered area would mix in whatever the uncovered
+  // pixels contain; fill them with the reference so only real differences count.
+  if (m) for (let p = 0; p < m.length; p++) if (!m[p]) lt[p] = lr[p]
+  const s = ssim(lr, lt, w, h, 8, 6, m)
+  const de = deltaEStats(ref, target, 200_000, m)
+  return {
+    psnr: psnr(ref, target, m),
+    ssim: s.mean,
+    deltaEMean: de.mean,
+    deltaEP95: de.p95,
+    ssimGrid: s.grid,
+    gridCols: 8,
+    gridRows: 6,
+    coverage: valid / mask.length
+  }
 }

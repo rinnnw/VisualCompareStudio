@@ -1,15 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { GLRenderer } from '../gl/renderer'
 import { PlaybackEngine, playbackElement } from '../core/playback'
 import { mediaRegistry, proxyRegistry } from '../core/media'
 import { exactFrames as exact } from '../core/exactframes'
 import type { TexSource } from '../gl/renderer'
-import { buildScene, cellAt, type SceneCell } from '../core/scene'
+import { activeAlignment, activeClip, buildScene, cellAt, type SceneCell } from '../core/scene'
 import { activeTracks, displayOrder, resolveMode, effectiveReference } from '../core/modes'
 import type { MetricResult } from '../core/metrics'
 import { panBy, zoomAt } from '../core/view'
 import { DiffPanel } from './DiffPanel'
+import { AlignPanel } from './AlignPanel'
 import { Inspector, type Hover } from './Inspector'
 import { uvAt } from '../core/inspect'
 import { CHANNEL_LABEL } from './Toolbar'
@@ -44,13 +45,15 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
   const selection = useStore((s) => s.selection)
   const sliderPos = useStore((s) => s.sliderPos)
   const blind = useStore((s) => s.blind)
+  const alignOn = useStore((s) => s.alignOn)
+  const alignments = useStore((s) => s.alignments)
   const display = useStore((s) => s.display)
 
-  const sceneInputs = { tracks, mode, referenceId, pair, maximizedId, gridCols, view, blind }
+  const sceneInputs = { tracks, mode, referenceId, pair, maximizedId, gridCols, view, blind, alignOn, alignments }
   const cells = useMemo(
     () => buildScene(sceneInputs, size.w, size.h),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tracks, mode, referenceId, pair, maximizedId, gridCols, view, blind, size.w, size.h]
+    [tracks, mode, referenceId, pair, maximizedId, gridCols, view, blind, alignOn, alignments, size.w, size.h]
   )
   const byId = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks])
   const resolved = resolveMode(sceneInputs)
@@ -164,9 +167,8 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
       const cell = cellAt(scene, x, y)
       if (!cell) return
       e.preventDefault()
-      const t = s.tracks.find((tr) => tr.id === cell.primaryId)!
       const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY
-      s.setView(zoomAt(s.view, cell.rect, t.width, t.height, x, y, Math.exp(-delta * 0.0015)))
+      s.setView(zoomAt(s.view, cell.rect, cell.geom.w, cell.geom.h, x, y, Math.exp(-delta * 0.0015)))
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
@@ -209,9 +211,7 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
       s.setSliderPos((x - d.cell.rect.x) / d.cell.rect.w)
       return
     }
-    const t = byId.get(d.cell.primaryId)
-    if (!t) return
-    s.setView(panBy(s.view, d.cell.rect, t.width, t.height, x - d.lastX, y - d.lastY))
+    s.setView(panBy(s.view, d.cell.rect, d.cell.geom.w, d.cell.geom.h, x - d.lastX, y - d.lastY))
     d.moved = Math.max(d.moved, Math.hypot(x - d.startX, y - d.startY))
     d.lastX = x
     d.lastY = y
@@ -239,6 +239,14 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
   }
 
   const hasTracks = activeTracks(tracks).length > 0
+  const transformFor = useCallback(
+    (id: string) => {
+      const st = { alignOn, alignments, referenceId, tracks }
+      const m = activeAlignment(st, id)
+      return m ? { m, clip: activeClip(st, id) } : null
+    },
+    [alignOn, alignments, referenceId, tracks]
+  )
   const metrics = useStore((s) => s.metrics)
   const ssimGridOn = useStore((s) => s.ssimGridOn && s.metricsOpen)
   const ssimGrid = ssimGridOn && metrics && metrics.referenceId === ref ? metrics.results : null
@@ -282,6 +290,7 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
             refId={ref}
             blindHidden={!!blindInfo?.hidden}
             blindPos={blindInfo?.pos ?? null}
+            transformFor={transformFor}
           />
         )}
         {!hasTracks && <EmptyState onImport={onImport} hasHidden={tracks.length > 0} />}
@@ -293,7 +302,10 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
           <button onClick={() => useStore.getState().setDisplay({ channel: 'rgb' })}>恢复 RGB</button>
         </div>
       )}
-      {resolved === 'difference' && hasTracks && <DiffPanel />}
+      <div className="float-right">
+        <AlignPanel />
+        {resolved === 'difference' && hasTracks && <DiffPanel />}
+      </div>
       <MetricsPanel />
     </div>
   )

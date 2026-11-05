@@ -106,8 +106,7 @@ export function Toolbar({
     const { w, h } = stageSize()
     const [cell] = buildScene(s, w, h)
     if (!cell) return
-    const t = s.tracks.find((x) => x.id === cell.primaryId)!
-    s.setView({ zoom: oneToOneZoom(cell.rect, t.width, t.height, window.devicePixelRatio || 1), cx: 0.5, cy: 0.5 })
+    s.setView({ zoom: oneToOneZoom(cell.rect, cell.geom.w, cell.geom.h, window.devicePixelRatio || 1), cx: 0.5, cy: 0.5 })
   }
 
   const ref = effectiveReference(s)
@@ -203,6 +202,17 @@ export function Toolbar({
         <button className={s.infoOpen ? 'on' : ''} onClick={() => s.setInfoOpen(!s.infoOpen)} disabled={s.tracks.length === 0} title="文件信息、EXIF、生成参数和直方图（N）" data-testid="info-toggle">
           <Icon name="info" />
           信息
+        </button>
+        <button
+          className={s.alignOpen ? 'on' : ''}
+          onClick={() => s.setAlignOpen(!s.alignOpen)}
+          disabled={n < 2}
+          title="自动对齐裁切、缩放、平移或轻微旋转过的画面"
+          data-testid="align-toggle"
+        >
+          <Icon name="align" />
+          对齐
+          {Object.keys(s.alignments).length > 0 && !s.alignOn && <span className="dot" />}
         </button>
         <button className={s.metricsOpen ? 'on' : ''} onClick={() => s.setMetricsOpen(!s.metricsOpen)} title="PSNR / SSIM / ΔE（I）" data-testid="metrics-toggle">
           <Icon name="chart" />
