@@ -128,7 +128,7 @@ export function Inspector({
 
   if (!hover || samples.size === 0) return null
   const tag = (t: TrackMeta): string => (blindHidden ? `#${blindPos?.get(t.id)}` : blindPos ? `#${blindPos.get(t.id)} ${t.label}` : t.label)
-  const color = (t: TrackMeta): string => (blindHidden ? '#9a9aa4' : t.color)
+  const color = (t: TrackMeta): string => (blindHidden ? 'var(--blind)' : t.color)
   const ref = refId ? samples.get(refId) : undefined
   const refLab = ref ? srgbToLab(ref.rgba[0] / 255, ref.rgba[1] / 255, ref.rgba[2] / 255) : null
   const showAlpha = [...samples.values()].some((s) => s.rgba[3] < 255)

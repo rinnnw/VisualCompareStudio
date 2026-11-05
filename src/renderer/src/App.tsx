@@ -12,6 +12,8 @@ import { Timeline } from './components/Timeline'
 import { Jobs, Toast } from './components/Toast'
 import { ExportDialog } from './components/ExportDialog'
 import { UrlDialog } from './components/UrlDialog'
+import { ShortcutsDialog } from './components/ShortcutsDialog'
+import { TooltipLayer } from './components/ui'
 import { InfoPanel } from './components/InfoPanel'
 import { openProject, saveProject } from './core/project'
 
@@ -25,6 +27,7 @@ export function App(): React.JSX.Element {
   const [dragging, setDragging] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [urlOpen, setUrlOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const dragDepth = useRef(0)
 
   const openPicker = useCallback(() => fileInput.current?.click(), [])
@@ -170,6 +173,11 @@ export function App(): React.JSX.Element {
           case 'Escape':
             s.exitTransient()
             return true
+          case '?':
+          case '/':
+            if (key === '/' && !e.shiftKey) return false
+            setShortcutsOpen(true)
+            return true
           default:
             return false
         }
@@ -208,9 +216,9 @@ export function App(): React.JSX.Element {
     >
       <Toolbar onImport={openPicker} onImportUrl={() => setUrlOpen(true)} onExport={() => setExportOpen(true)} stageSize={stageSize} />
       <div className="body">
-        <MediaPanel onImport={openPicker} />
+        <MediaPanel onImport={openPicker} onShortcuts={() => setShortcutsOpen(true)} />
         <main className="main" ref={stageRef}>
-          <Viewer onImport={openPicker} />
+          <Viewer onImport={openPicker} onImportUrl={() => setUrlOpen(true)} />
           <Timeline />
           <Transport />
         </main>
@@ -230,6 +238,8 @@ export function App(): React.JSX.Element {
       />
       {dragging && <div className="drop-overlay">松开以导入</div>}
       {urlOpen && <UrlDialog onClose={() => setUrlOpen(false)} />}
+      {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
+      <TooltipLayer />
       {exportOpen && <ExportDialog onClose={() => setExportOpen(false)} stageSize={stageSize} />}
       <Jobs />
       <Toast />

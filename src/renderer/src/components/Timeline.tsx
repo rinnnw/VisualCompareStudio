@@ -3,8 +3,9 @@ import { useShallow } from 'zustand/react/shallow'
 import { masterFps, timelineDuration, useStore } from '../store'
 import { formatRulerTime, snapOffset, tickStep } from '../core/timeline'
 import type { TrackMeta } from '../core/types'
+import { Icon } from './Icon'
 
-const ROW_H = 30
+const ROW_H = 28
 const RULER_H = 22
 const PAD = 12
 
@@ -36,8 +37,10 @@ export function Timeline(): React.JSX.Element | null {
     return () => ro.disconnect()
   }, [])
 
+  // Only videos have timing; still images would just add empty rows.
   const videos = tracks.filter((t) => t.kind === 'video')
   if (videos.length === 0) return null
+  const rows = videos
 
   // Freeze the scale while a clip is dragged: moving it extends the timeline, and rescaling under
   // the pointer would make the clip run away from the cursor.
@@ -94,25 +97,26 @@ export function Timeline(): React.JSX.Element | null {
   }
 
   return (
-    <section className="timeline" style={{ height: RULER_H + ROW_H * tracks.length + 8 }} data-testid="timeline">
+    <section className="timeline" style={{ height: Math.min(RULER_H + ROW_H * rows.length + 1, 190) }} data-testid="timeline">
       <div className="tl-heads">
         <div className="tl-head-ruler">
           <span>时间轴</span>
           {zoom > 1 && (
-            <button className="tl-zoom" onClick={() => setZoom(1)} title="适应宽度">
+            <button className="tl-zoom" onClick={() => setZoom(1)} data-tip="适应宽度">
               {zoom.toFixed(1)}×
             </button>
           )}
         </div>
-        {tracks.map((t) => (
+        {rows.map((t) => (
           <div key={t.id} className={`tl-head${t.visible ? '' : ' off'}`} style={{ height: ROW_H }}>
-            <span className="badge" style={{ background: blind ? '#888' : t.color }}>
+            <span className="badge" style={{ background: blind ? 'var(--blind)' : t.color }}>
               {blind ? '?' : t.label}
             </span>
             <span className="tl-name">{blind ? '盲测中' : t.name}</span>
             {t.kind === 'video' && t.offset > 0 && (
-              <button className="tl-offset" title="偏移归零" onClick={() => s.setTrackOffset(t.id, 0)}>
-                +{t.offset.toFixed(2)}s ✕
+              <button className="tl-offset" data-tip="偏移归零" onClick={() => s.setTrackOffset(t.id, 0)}>
+                +{t.offset.toFixed(2)}s
+                <Icon name="close" size={11} />
               </button>
             )}
           </div>
@@ -126,7 +130,7 @@ export function Timeline(): React.JSX.Element | null {
         onPointerUp={onPointerUp}
         onWheel={onWheel}
       >
-        <div className="tl-content" style={{ width: contentW }}>
+        <div className="tl-content" style={{ width: contentW, height: RULER_H + ROW_H * rows.length }}>
           <div className="tl-ruler" style={{ height: RULER_H }}>
             {ticks.map((t) => (
               <span key={t.toFixed(4)} className="tl-tick" style={{ left: xOf(t) }}>
@@ -134,7 +138,7 @@ export function Timeline(): React.JSX.Element | null {
               </span>
             ))}
           </div>
-          {tracks.map((t, i) => (
+          {rows.map((t, i) => (
             <div key={t.id} className={`tl-row${t.visible ? '' : ' off'}`} style={{ top: RULER_H + i * ROW_H, height: ROW_H }}>
               {t.kind === 'video' ? (
                 <div
@@ -142,11 +146,11 @@ export function Timeline(): React.JSX.Element | null {
                   style={{
                     left: xOf(t.offset),
                     width: Math.max(4, t.duration * pps),
-                    ['--c' as string]: blind ? '#888' : t.color,
+                    ['--c' as string]: blind ? 'var(--blind)' : t.color,
                     backgroundImage: t.thumbnail && !blind ? `url(${t.thumbnail})` : undefined
                   }}
                   onPointerDown={(e) => onPointerDown(e, t)}
-                  title="拖动以调整这一路在时间轴上的起点（按住 Shift 只吸附到帧）"
+                  data-tip="拖动调整这一路的起点（按住 Shift 只吸附到帧）"
                   data-testid="tl-clip"
                 >
                   <span>{blind ? '' : t.name}</span>

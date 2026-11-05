@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
 import { exportScreenshot, exportSizes, exportVideo, nativeLayout } from '../core/export'
 import { masterFps, timelineDuration, useStore } from '../store'
+import { Icon } from './Icon'
+import { IconButton } from './ui'
 
 type Kind = 'video' | 'image'
 
@@ -54,13 +56,17 @@ export function ExportDialog({ onClose, stageSize }: { onClose: () => void; stag
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !progress && onClose()}>
       <div className="modal" role="dialog" aria-label="导出" data-testid="export-dialog">
-        <h3>导出</h3>
-        <div className="seg">
-          <button className={kind === 'video' ? 'on' : ''} onClick={() => setKind('video')} disabled={!hasVideo || !isElectron || !!progress}
-            title={!isElectron ? '导出视频需要桌面版' : !hasVideo ? '没有视频' : ''}>
+        <header className="modal-head">
+          <Icon name="download" />
+          <h3>导出</h3>
+          {!progress && <IconButton icon="close" tip="关闭" kbd="Esc" onClick={onClose} />}
+        </header>
+        <div className="seg full">
+          <button className={`seg-btn${kind === 'video' ? ' on' : ''}`} onClick={() => setKind('video')} disabled={!hasVideo || !isElectron || !!progress}
+            data-tip={!isElectron ? '导出视频需要桌面版' : !hasVideo ? '没有视频' : undefined}>
             视频 MP4
           </button>
-          <button className={kind === 'image' ? 'on' : ''} onClick={() => setKind('image')} disabled={!!progress}>
+          <button className={`seg-btn${kind === 'image' ? ' on' : ''}`} onClick={() => setKind('image')} disabled={!!progress}>
             截图 PNG
           </button>
         </div>
@@ -83,11 +89,11 @@ export function ExportDialog({ onClose, stageSize }: { onClose: () => void; stag
           </>
         ) : (
           <>
-            <div className="seg">
-              <button className={!shotNative ? 'on' : ''} onClick={() => setShotNative(false)}>
+            <div className="seg full">
+              <button className={`seg-btn${!shotNative ? ' on' : ''}`} onClick={() => setShotNative(false)}>
                 当前画面
               </button>
-              <button className={shotNative ? 'on' : ''} onClick={() => setShotNative(true)} data-testid="shot-native">
+              <button className={`seg-btn${shotNative ? ' on' : ''}`} onClick={() => setShotNative(true)} data-testid="shot-native">
                 原始分辨率
               </button>
             </div>
@@ -99,7 +105,7 @@ export function ExportDialog({ onClose, stageSize }: { onClose: () => void; stag
           </>
         )}
         <label className="row check">
-          <input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} disabled={!!progress} />
+          <input type="checkbox" className="switch" checked={labels} onChange={(e) => setLabels(e.target.checked)} disabled={!!progress} />
           <span>画面上显示轨道标签和文件名</span>
         </label>
         {progress && (
@@ -112,15 +118,21 @@ export function ExportDialog({ onClose, stageSize }: { onClose: () => void; stag
             </span>
           </div>
         )}
-        {error && <div className="error">导出失败：{error}</div>}
+        {error && (
+          <div className="notice danger">
+            <Icon name="warn" size={15} />
+            <span>导出失败：{error}</span>
+          </div>
+        )}
         <div className="actions">
           {progress ? (
-            <button onClick={() => abortRef.current?.abort()}>取消</button>
+            <button className="btn btn-label" onClick={() => abortRef.current?.abort()}>取消</button>
           ) : (
             <>
-              <button onClick={onClose}>关闭</button>
-              <button className="primary" onClick={() => void start()} data-testid="export-start">
-                导出
+              <button className="btn btn-label" onClick={onClose}>取消</button>
+              <button className="btn btn-label primary" onClick={() => void start()} data-testid="export-start">
+                <Icon name="download" />
+                <span className="btn-text">导出</span>
               </button>
             </>
           )}

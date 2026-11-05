@@ -1,7 +1,8 @@
 name: Release builds
 
-# Builds installers for macOS (dmg, arm64 + x64) and Windows (nsis, x64 + arm64).
-# Run manually from the Actions tab, or push a tag like v0.1.0.
+# Builds installers for macOS (dmg, arm64 + x64) and Windows (nsis, x64).
+# - Manual run (Actions tab): installers are attached to the workflow run as artifacts.
+# - Pushing a tag like v0.1.0: additionally publishes a GitHub Release with the installers.
 on:
   workflow_dispatch:
   push:
@@ -26,16 +27,39 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - name: Build installers
-        run: npm run dist:${{ matrix.target }}
+
+      - name: Build macOS installers
+        if: matrix.target == 'mac'
+        shell: bash
         env:
-          # Optional code signing. Leave the secrets unset to produce unsigned builds.
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' }}
+        run: |
+          npm run build
+          if [ -n "$CSC_LINK" ]; then
+            node scripts/dist-mac.mjs
+          else
+            # No Developer ID certificate: drop the empty secret variables (electron-builder treats
+            # an empty CSC_LINK as a path) and ad-hoc sign so the app runs on Apple Silicon
+            # (users open it once with right-click → Open).
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            node scripts/dist-mac.mjs -c.mac.identity=- -c.mac.hardenedRuntime=false
+          fi
+
+      - name: Build Windows installer
+        if: matrix.target == 'win'
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          if [ -z "$CSC_LINK" ]; then unset CSC_LINK CSC_KEY_PASSWORD; fi
+          npm run dist:win
+
       - uses: actions/upload-artifact@v4
         with:
           name: VisualCompareStudio-${{ matrix.target }}
@@ -43,3 +67,26 @@ jobs:
             release/*/*.dmg
             release/*/*.exe
           if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          notes=".github/release-notes/${GITHUB_REF_NAME}.md"
+          args=(--title "VisualCompare Studio ${GITHUB_REF_NAME}")
+          if [ -f "$notes" ]; then args+=(--notes-file "$notes"); else args+=(--generate-notes); fi
+          case "$GITHUB_REF_NAME" in *-*) args+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/*/* "${args[@]}"

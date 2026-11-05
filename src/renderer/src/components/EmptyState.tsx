@@ -1,24 +1,57 @@
-import { Icon } from './Icon'
+import { Icon, type IconName } from './Icon'
+import { importClipboard } from '../core/importing'
 
-export function EmptyState({ onImport, hasHidden }: { onImport: () => void; hasHidden: boolean }): React.JSX.Element {
+const MOD = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
+
+const TIPS: { icon: IconName; title: string; text: string }[] = [
+  { icon: 'grid', title: '2–16 路同时对比', text: '网格、并排、滑块、差异热力图，缩放平移全部同步' },
+  { icon: 'align', title: '自动对齐', text: '裁切、缩放、轻微旋转过的画面一键对齐后再比较' },
+  { icon: 'chart', title: '逐帧精确 + 指标', text: 'PSNR / SSIM / 色差，暂停时每一帧都精确解码' }
+]
+
+export function EmptyState({ onImport, onImportUrl, hasHidden }: { onImport: () => void; onImportUrl: () => void; hasHidden: boolean }): React.JSX.Element {
+  if (hasHidden) {
+    return (
+      <div className="empty" onPointerDown={(e) => e.stopPropagation()}>
+        <div className="empty-hidden">
+          <Icon name="eyeOff" size={22} />
+          <p>所有素材都已隐藏，在左侧点眼睛图标重新显示。</p>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="empty" onPointerDown={(e) => e.stopPropagation()}>
-      {hasHidden ? (
-        <p>所有素材都已隐藏，在左侧点眼睛图标重新显示。</p>
-      ) : (
-        <>
-          <button className="empty-drop" onClick={onImport}>
-            <Icon name="upload" size={28} />
-            <strong>拖入图片或视频，可一次多个</strong>
-            <span>或点击选择文件 · 支持 2–16 路同时对比</span>
-          </button>
-          <ul className="empty-tips">
-            <li>2 路：网格、并排、滑块、差异都可用</li>
-            <li>N 路：网格、并排、差异（每一路对比参考路）</li>
-            <li>N 路时 Ctrl/⌘ + 点击任意两格，进入这两路的滑块对比</li>
-          </ul>
-        </>
-      )}
+      <button className="empty-drop" onClick={onImport}>
+        <span className="empty-icon">
+          <Icon name="upload" size={26} />
+        </span>
+        <strong>拖入图片或视频开始对比</strong>
+        <span>或点击选择文件 · 可一次选多个</span>
+      </button>
+      <div className="empty-actions">
+        <button className="btn btn-label" onClick={() => void importClipboard()}>
+          <Icon name="paste" />
+          <span className="btn-text">粘贴</span>
+          <kbd className="kbd">{MOD}+V</kbd>
+        </button>
+        <button className="btn btn-label" onClick={onImportUrl}>
+          <Icon name="link" />
+          <span className="btn-text">从网址导入</span>
+        </button>
+      </div>
+      <ul className="empty-tips">
+        {TIPS.map((t) => (
+          <li key={t.title}>
+            <Icon name={t.icon} size={18} />
+            <div>
+              <strong>{t.title}</strong>
+              <span>{t.text}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="empty-formats">支持 MP4 · MOV · WebM · MKV · ProRes · PNG · JPEG · WebP · AVIF · HEIC · TIFF · EXR · PSD 等</p>
     </div>
   )
 }

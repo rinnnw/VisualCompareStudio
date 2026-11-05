@@ -8,6 +8,8 @@ import { analysisSize, currentSource, grabPixels } from '../core/pixels'
 import { frameIndex } from '../core/time'
 import type { MetricsRequest, MetricsResponse } from '../core/metrics.worker'
 import MetricsWorker from '../core/metrics.worker?worker&inline'
+import { FloatPanel } from './ui'
+import { Icon } from './Icon'
 
 type Status = 'idle' | 'playing' | 'waiting' | 'computing' | 'done' | 'need2'
 
@@ -124,24 +126,27 @@ export function MetricsPanel(): React.JSX.Element | null {
     s.tracks.some((t) => t.visible && t.kind === 'video' && t.source.plan !== 'browser' && t.source.colorSpace !== refTrack?.source.colorSpace)
 
   return (
-    <div className="metrics-panel" onPointerDown={(e) => e.stopPropagation()} data-testid="metrics">
-      <div className="mp-head">
-        <strong>画质指标</strong>
-        <span className="mp-status">
+    <FloatPanel
+      icon="chart"
+      title="画质指标"
+      className="metrics-panel"
+      testid="metrics"
+      onClose={() => s.setMetricsOpen(false)}
+      extra={
+        <span className="fp-status">
           {status === 'playing' && '播放中 · 暂停后计算'}
           {status === 'waiting' && '等待精确帧…'}
           {status === 'computing' && '计算中…'}
           {status === 'need2' && '至少需要两路'}
           {status === 'done' && metrics && `帧 ${metrics.frame} · ${metrics.width}×${metrics.height}`}
         </span>
-        <button className="mp-close" onClick={() => s.setMetricsOpen(false)} title="关闭">
-          ✕
-        </button>
-      </div>
+      }
+    >
       {refTrack && (
         <div className="mp-ref">
-          参考：
-          <span className="badge" style={{ background: blindHidden ? '#888' : refTrack.color }}>
+          <Icon name="star" size={13} />
+          参考
+          <span className="badge" style={{ background: blindHidden ? 'var(--blind)' : refTrack.color }}>
             {blindHidden ? `#${pos.get(refTrack.id)}` : refTrack.label}
           </span>{' '}
           {blindHidden ? '' : refTrack.name}
@@ -151,11 +156,11 @@ export function MetricsPanel(): React.JSX.Element | null {
         <thead>
           <tr>
             <th />
-            <th title="峰值信噪比，越高越接近参考">PSNR</th>
-            <th title="结构相似度（亮度，11×11 高斯窗口），1 为完全一致">SSIM</th>
-            <th title="CIEDE2000 色差均值，&lt; 1 人眼几乎不可见">ΔE 均值</th>
-            <th title="95% 像素的色差不超过该值">ΔE P95</th>
-            <th title="参与比较的画面比例">区域</th>
+            <th data-tip="峰值信噪比，越高越接近参考">PSNR</th>
+            <th data-tip="结构相似度（亮度，11×11 高斯窗口），1 为完全一致">SSIM</th>
+            <th data-tip="CIEDE2000 色差均值，小于 1 人眼几乎看不出">ΔE 均值</th>
+            <th data-tip="95% 的像素色差不超过这个值">ΔE P95</th>
+            <th data-tip="参与比较的画面比例（对齐后两路都有画面的区域）">区域</th>
           </tr>
         </thead>
         <tbody>
@@ -164,7 +169,7 @@ export function MetricsPanel(): React.JSX.Element | null {
             return (
               <tr key={t.id} className={status === 'computing' || status === 'waiting' ? 'stale' : ''}>
                 <td className="mp-name">
-                  <span className="badge" style={{ background: blindHidden ? '#888' : t.color }}>
+                  <span className="badge" style={{ background: blindHidden ? 'var(--blind)' : t.color }}>
                     {blindHidden ? `#${pos.get(t.id)}` : t.label}
                   </span>
                   <span>{name(t.id)}</span>
@@ -173,7 +178,7 @@ export function MetricsPanel(): React.JSX.Element | null {
                 <td className={m ? ssimTone(m.ssim) : ''}>{m ? fmt(m.ssim, 4) : '—'}</td>
                 <td>{m ? fmt(m.deltaEMean, 2) : '—'}</td>
                 <td>{m ? fmt(m.deltaEP95, 2) : '—'}</td>
-                <td className="mp-cov" title="参与比较的画面比例（对齐后两路都有画面的区域）">
+                <td className="mp-cov">
                   {m && m.coverage < 0.995 ? `${Math.round(m.coverage * 100)}%` : ''}
                 </td>
               </tr>
@@ -182,10 +187,15 @@ export function MetricsPanel(): React.JSX.Element | null {
         </tbody>
       </table>
       <label className="mp-grid">
-        <input type="checkbox" checked={gridOn} onChange={(e) => s.setSsimGridOn(e.target.checked)} />
+        <input type="checkbox" className="switch" checked={gridOn} onChange={(e) => s.setSsimGridOn(e.target.checked)} />
         在画面上显示 SSIM 网格（定位画质下降的区域）
       </label>
-      {colorMismatch && <div className="mp-warn">部分轨道的色彩标签与参考不同或缺失，ΔE 可能包含色彩矩阵差异。</div>}
-    </div>
+      {colorMismatch && (
+        <div className="notice warn sm">
+          <Icon name="warn" size={14} />
+          <span>部分轨道的色彩标签与参考不同或缺失，ΔE 可能包含色彩矩阵差异。</span>
+        </div>
+      )}
+    </FloatPanel>
   )
 }

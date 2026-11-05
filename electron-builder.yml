@@ -10,13 +10,14 @@ files:
 asarUnpack:
   - node_modules/ffmpeg-static/ffmpeg
   - node_modules/ffmpeg-static/ffmpeg.exe
-artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+# No spaces: GitHub release assets and shell scripts handle these names cleanly.
+artifactName: VisualCompareStudio-${version}-${os}-${arch}.${ext}
 # Installers are uploaded as CI artifacts; nothing is published automatically.
 publish: null
 
 mac:
   category: public.app-category.video
-  # Built per architecture (see `dist:mac`) so each dmg carries the matching ffmpeg binary.
+  # Built per architecture (scripts/dist-mac.mjs) so each dmg carries the matching ffmpeg binary.
   target: [dmg]
   hardenedRuntime: true
   # Signing / notarization is picked up from env when configured:
