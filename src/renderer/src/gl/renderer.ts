@@ -1,12 +1,20 @@
 import { FRAG_DIFF, FRAG_SINGLE, FRAG_SLIDER, VERT } from './shaders'
-import type { MediaElement } from '../core/media'
 import type { Cell, DiffSettings, Rect } from '../core/types'
+
+/** Anything that can be uploaded as a frame: a playing / paused element or a decoded VideoFrame. */
+export type TexSource = HTMLVideoElement | HTMLImageElement | VideoFrame
+
+export function sourceSize(el: TexSource): { w: number; h: number } {
+  if (el instanceof HTMLVideoElement) return { w: el.videoWidth, h: el.videoHeight }
+  if (el instanceof HTMLImageElement) return { w: el.naturalWidth, h: el.naturalHeight }
+  return { w: el.displayWidth, h: el.displayHeight }
+}
 
 interface TextureEntry {
   tex: WebGLTexture
   w: number
   h: number
-  el: MediaElement
+  el: TexSource
 }
 
 interface Program {
@@ -97,18 +105,16 @@ export class GLRenderer {
     }
   }
 
-  private texture(id: string, el: MediaElement): TextureEntry | null {
+  private texture(id: string, el: TexSource): TextureEntry | null {
     const gl = this.gl
     let entry = this.textures.get(id)
     if (entry && entry.el !== el) {
-      gl.deleteTexture(entry.tex)
-      this.textures.delete(id)
-      entry = undefined
+      // Source switched (e.g. paused exact frame ↔ playing element): keep the texture, re-upload.
+      entry.el = el
+      this.dirty.add(id)
     }
-    const isVideo = el instanceof HTMLVideoElement
-    if (isVideo && el.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return entry ?? null
-    const w = isVideo ? el.videoWidth : el.naturalWidth
-    const h = isVideo ? el.videoHeight : el.naturalHeight
+    if (el instanceof HTMLVideoElement && el.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return entry ?? null
+    const { w, h } = sourceSize(el)
     if (!entry) {
       const tex = gl.createTexture()!
       gl.bindTexture(gl.TEXTURE_2D, tex)
@@ -147,7 +153,7 @@ export class GLRenderer {
     }
   }
 
-  render(frame: FrameParams, media: Map<string, MediaElement>, dpr: number): void {
+  render(frame: FrameParams, media: Map<string, TexSource>, dpr: number): void {
     const gl = this.gl
     const W = this.canvas.width
     const H = this.canvas.height

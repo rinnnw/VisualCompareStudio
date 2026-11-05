@@ -1,6 +1,9 @@
+import type { VcsApi } from '../shared/media-types'
+
 declare global {
   interface Window {
-    vcs?: { platform: string; isElectron: boolean }
+    /** Present only inside the Electron app. */
+    vcs?: VcsApi
   }
 }
 export {}

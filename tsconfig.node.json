@@ -13,5 +13,5 @@
     "isolatedModules": true,
     "composite": true
   },
-  "include": ["src/main/**/*", "src/preload/**/*", "electron.vite.config.ts", "vite.web.config.mts", "build/**/*.ts", "vitest.config.ts"]
+  "include": ["src/main/**/*", "src/preload/**/*", "src/shared/**/*", "electron.vite.config.ts", "vite.web.config.mts", "build/**/*.ts", "vitest.config.ts"]
 }

@@ -31,6 +31,12 @@ export interface AppState {
   seekToken: number
 
   toast: string | null
+  /** Background ffmpeg jobs (Electron), keyed by job id. */
+  jobs: Record<string, { progress: number; label: string }>
+  /** Whether the paused view shows exactly decoded frames. */
+  exactState: 'exact' | 'pending' | 'none'
+  /** Play low-resolution proxies instead of the originals (when they exist). */
+  useProxies: boolean
 
   addTracks: (tracks: TrackMeta[]) => void
   removeTrack: (id: string) => void
@@ -38,7 +44,6 @@ export interface AppState {
   moveTrack: (id: string, toIndex: number) => void
   setReference: (id: string) => void
   setAudio: (id: string) => void
-  setTrackFps: (id: string, fps: number) => void
 
   setMode: (mode: ViewMode) => void
   setGridCols: (cols: number) => void
@@ -61,11 +66,14 @@ export interface AppState {
   toggleMute: () => void
 
   showToast: (msg: string | null) => void
+  setJob: (id: string, progress: number, label: string) => void
+  setTrackOffset: (id: string, offset: number) => void
+  patchTrack: (id: string, patch: Partial<TrackMeta>) => void
 }
 
-/** Length of the timeline: the longest active video. */
+/** Length of the timeline: the end of the last active video clip (offset + duration). */
 export function timelineDuration(s: Pick<AppState, 'tracks'>): number {
-  return activeTracks(s.tracks).reduce((m, t) => (t.kind === 'video' ? Math.max(m, t.duration) : m), 0)
+  return activeTracks(s.tracks).reduce((m, t) => (t.kind === 'video' ? Math.max(m, t.offset + t.duration) : m), 0)
 }
 
 /** Frame rate used for stepping / timecode: the reference video, else the first active video. */
@@ -110,6 +118,9 @@ export const useStore = create<AppState>()((set, get) => ({
   seekToken: 0,
 
   toast: null,
+  jobs: {},
+  exactState: 'none',
+  useProxies: false,
 
   addTracks: (incoming) =>
     set((s) => {
@@ -157,9 +168,6 @@ export const useStore = create<AppState>()((set, get) => ({
 
   setReference: (id) => set({ referenceId: id }),
   setAudio: (id) => set((s) => ({ audioId: s.audioId === id ? null : id })),
-  setTrackFps: (id, fps) =>
-    set((s) => ({ tracks: s.tracks.map((t) => (t.id === id ? { ...t, fps, fpsEstimated: false } : t)) })),
-
   setMode: (mode) =>
     set((s) => {
       if (!availableModes(s)[mode]) return {}
@@ -206,7 +214,17 @@ export const useStore = create<AppState>()((set, get) => ({
   toggleLoop: () => set((s) => ({ loop: !s.loop })),
   toggleMute: () => set((s) => ({ muted: !s.muted })),
 
-  showToast: (toast) => set({ toast })
+  showToast: (toast) => set({ toast }),
+  setJob: (id, progress, label) =>
+    set((s) => {
+      const jobs = { ...s.jobs }
+      if (progress >= 1 || progress < 0 && !label) delete jobs[id]
+      else jobs[id] = { progress, label }
+      return { jobs }
+    }),
+  setTrackOffset: (id, offset) =>
+    set((s) => ({ tracks: s.tracks.map((t) => (t.id === id ? { ...t, offset: Math.max(0, offset) } : t)) })),
+  patchTrack: (id, patch) => set((s) => ({ tracks: s.tracks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }))
 }))
 
 /** Whole store except the playback clock, so panels don't re-render on every frame. */

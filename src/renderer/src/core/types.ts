@@ -11,13 +11,31 @@ export interface TrackMeta {
   height: number
   /** Seconds; 0 for images. */
   duration: number
-  /** Frames per second. Estimated during playback in P1 (exact parsing comes in P2). */
+  /** Frames per second. */
   fps: number
-  fpsEstimated: boolean
+  /** container: read from the file's sample table; measured: timed during a short play; default: guessed. */
+  fpsSource: 'container' | 'measured' | 'default'
   /** Included in the comparison. */
   visible: boolean
   thumbnail: string
   sizeBytes: number
+  /** Absolute path on disk (Electron only); needed to save projects and export audio. */
+  path: string | null
+  /** Where the clip starts on the shared timeline, in seconds. */
+  offset: number
+  /** Frame-exact decoding (WebCodecs) is available for this track. */
+  exact: boolean
+  source: SourceInfo
+}
+
+export interface SourceInfo {
+  container: string | null
+  codec: string | null
+  /** How the file was made playable: browser = loaded directly by the browser without ffmpeg. */
+  plan: 'browser' | 'direct' | 'remux' | 'transcode'
+  colorSpace: string | null
+  bitDepth: number
+  hasAudio: boolean
 }
 
 export type ViewMode = 'grid' | 'side' | 'slider' | 'difference'

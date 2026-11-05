@@ -1,22 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useStore } from '../src/renderer/src/store'
 import type { TrackMeta } from '../src/renderer/src/core/types'
+import { makeTrack } from './fixtures'
 
-const track = (id: string, kind: TrackMeta['kind'] = 'video', duration = 5): TrackMeta => ({
-  id,
-  label: id.toUpperCase(),
-  color: '#fff',
-  name: id,
-  kind,
-  width: 100,
-  height: 100,
-  duration,
-  fps: 30,
-  fpsEstimated: false,
-  visible: true,
-  thumbnail: '',
-  sizeBytes: 1
-})
+const track = (id: string, kind: TrackMeta['kind'] = 'video', duration = 5): TrackMeta =>
+  makeTrack(id, { kind, duration, width: 100, height: 100, name: id })
 
 const initial = useStore.getState()
 beforeEach(() => useStore.setState(initial, true))

@@ -1,17 +1,25 @@
-import type { MediaKind, TrackMeta } from './types'
+import type { MediaKind, SourceInfo, TrackMeta } from './types'
+import type { PreparedMedia } from '../../../shared/media-types'
 import { nextLabel } from './modes'
 import { estimateFps } from './time'
+import { ExactDecoder } from './exact'
+import { fileSource, urlSource, type ByteSource } from './source'
 
 export type MediaElement = HTMLVideoElement | HTMLImageElement
 
 /**
- * Media elements live outside React state: they are mutable, heavy and owned by the
- * playback / render engines. The store only holds serialisable metadata.
+ * Media objects live outside React state: they are mutable, heavy and owned by the playback /
+ * render engines. The store only holds serialisable metadata.
  */
 export const mediaRegistry = new Map<string, MediaElement>()
+/** Frame-exact decoders, for videos whose container we can parse. */
+export const exactRegistry = new Map<string, ExactDecoder>()
+/** Low-resolution proxies used for playback when many videos are active. */
+export const proxyRegistry = new Map<string, HTMLVideoElement>()
 
-const VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv|ogv|avi)$/i
-const IMAGE_EXT = /\.(png|jpe?g|webp|gif|bmp|avif|svg)$/i
+const VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv|ogv|avi|mxf|ts|m2ts|mts|flv|wmv|y4m)$/i
+const IMAGE_EXT = /\.(png|jpe?g|webp|gif|bmp|avif|svg|tiff?)$/i
+const ISO_BMFF_EXT = /\.(mp4|m4v|mov)$/i
 
 export function detectKind(file: { name: string; type: string }): MediaKind | null {
   if (file.type.startsWith('video/') || VIDEO_EXT.test(file.name)) return 'video'
@@ -38,7 +46,7 @@ function makeThumbnail(el: MediaElement, w: number, h: number): string {
   }
 }
 
-function once(el: EventTarget, ok: string, timeoutMs = 15000): Promise<void> {
+function once(el: EventTarget, ok: string, timeoutMs = 20000): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => cleanup(new Error('timeout')), timeoutMs)
     const onOk = (): void => cleanup()
@@ -55,7 +63,7 @@ function once(el: EventTarget, ok: string, timeoutMs = 15000): Promise<void> {
   })
 }
 
-async function loadVideo(url: string): Promise<HTMLVideoElement> {
+export async function loadVideo(url: string): Promise<HTMLVideoElement> {
   const v = document.createElement('video')
   v.preload = 'auto'
   v.muted = true
@@ -64,6 +72,7 @@ async function loadVideo(url: string): Promise<HTMLVideoElement> {
   const ready = once(v, 'loadeddata')
   v.src = url
   await ready
+  if (!v.videoWidth) throw new Error('no video')
   // Show the first frame rather than whatever the decoder parked on.
   if (v.currentTime !== 0) {
     const seeked = once(v, 'seeked')
@@ -74,9 +83,8 @@ async function loadVideo(url: string): Promise<HTMLVideoElement> {
 }
 
 /**
- * Measures the frame rate by briefly playing the (muted) video and timing presented frames
- * with requestVideoFrameCallback. Browsers expose no fps property; exact container parsing
- * arrives with the WebCodecs pipeline in P2.
+ * Fallback frame-rate measurement for files we cannot parse: briefly plays the (muted) video and
+ * times presented frames with requestVideoFrameCallback.
  */
 async function measureFps(v: HTMLVideoElement): Promise<number | null> {
   if (typeof v.requestVideoFrameCallback !== 'function') return null
@@ -113,9 +121,17 @@ async function measureFps(v: HTMLVideoElement): Promise<number | null> {
 async function loadImage(url: string): Promise<HTMLImageElement> {
   const img = new Image()
   img.decoding = 'async'
+  img.crossOrigin = 'anonymous'
   img.src = url
   await img.decode()
   return img
+}
+
+/** A file to import: a browser File, a path on disk (Electron), or both. */
+export interface SourceInput {
+  name: string
+  file?: File
+  path?: string
 }
 
 export interface LoadResult {
@@ -123,63 +139,167 @@ export interface LoadResult {
   errors: string[]
 }
 
-/** Loads files into media elements and returns their metadata (labels assigned after `existing`). */
-export async function loadFiles(files: File[], existing: TrackMeta[]): Promise<LoadResult> {
+interface Loaded {
+  kind: MediaKind
+  el: MediaElement
+  bytes: ByteSource | null
+  size: number
+  path: string | null
+  source: SourceInfo
+  probeFps: number | null
+}
+
+const browserSource = (name: string): SourceInfo => ({
+  container: /\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? null,
+  codec: null,
+  plan: 'browser',
+  colorSpace: null,
+  bitDepth: 8,
+  hasAudio: true
+})
+
+function sourceFromPrepared(p: PreparedMedia): SourceInfo {
+  return {
+    container: p.probe.container.split(',')[0] || null,
+    codec: p.probe.videoCodec,
+    plan: p.plan,
+    colorSpace: p.probe.colorSpace,
+    bitDepth: p.probe.bitDepth,
+    hasAudio: p.probe.hasAudio
+  }
+}
+
+/** Electron: ffmpeg probes the file and remuxes / transcodes it when needed. */
+async function loadViaElectron(path: string): Promise<Loaded> {
+  const vcs = window.vcs!
+  let prepared = await vcs.prepareMedia(path)
+  if (prepared.probe.isImage) {
+    const el = await loadImage(prepared.url)
+    return { kind: 'image', el, bytes: null, size: prepared.size, path, source: sourceFromPrepared(prepared), probeFps: null }
+  }
+  let el: HTMLVideoElement
+  try {
+    el = await loadVideo(prepared.url)
+  } catch (e) {
+    // e.g. HEVC without hardware support: re-encode and try once more.
+    if (prepared.plan === 'transcode') throw e
+    prepared = await vcs.prepareMedia(path, { forceTranscode: true })
+    el = await loadVideo(prepared.url)
+  }
+  return {
+    kind: 'video',
+    el,
+    bytes: await urlSource(prepared.url),
+    size: prepared.size,
+    path,
+    source: sourceFromPrepared(prepared),
+    probeFps: prepared.probe.fps
+  }
+}
+
+async function loadViaBrowser(file: File): Promise<Loaded> {
+  const kind = detectKind(file)
+  if (!kind) throw new Error('不支持的文件类型')
+  const url = URL.createObjectURL(file)
+  try {
+    const el = kind === 'video' ? await loadVideo(url) : await loadImage(url)
+    const bytes = kind === 'video' && (ISO_BMFF_EXT.test(file.name) || /mp4|quicktime/.test(file.type)) ? fileSource(file) : null
+    return { kind, el, bytes, size: file.size, path: null, source: browserSource(file.name), probeFps: null }
+  } catch (e) {
+    URL.revokeObjectURL(url)
+    throw e
+  }
+}
+
+function describeError(input: SourceInput, e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e)
+  if (msg === 'decode' || msg === 'no video')
+    return `${input.name}：无法解码${window.vcs ? '' : '（桌面版会用 ffmpeg 自动转码，网页版只支持浏览器能播放的格式）'}`
+  if (msg === 'timeout') return `${input.name}：加载超时`
+  return `${input.name}：${msg}`
+}
+
+/** Loads files into media elements / decoders and returns their metadata (labels assigned after `existing`). */
+export async function loadSources(inputs: SourceInput[], existing: TrackMeta[]): Promise<LoadResult> {
   const tracks: TrackMeta[] = []
   const errors: string[] = []
-  for (const file of files) {
-    const kind = detectKind(file)
-    if (!kind) {
-      errors.push(`${file.name}：不支持的文件类型`)
+  // Load in parallel (ffmpeg jobs and decoders work concurrently), but keep the input order.
+  const results = await Promise.allSettled(
+    inputs.map(async (input): Promise<Loaded> => {
+      const path = input.path ?? (input.file && window.vcs ? window.vcs.getPathForFile(input.file) : '')
+      if (path && window.vcs) return loadViaElectron(path)
+      if (input.file) return loadViaBrowser(input.file)
+      throw new Error('找不到文件')
+    })
+  )
+  for (let i = 0; i < inputs.length; i++) {
+    const r = results[i]
+    if (r.status === 'rejected') {
+      errors.push(describeError(inputs[i], r.reason))
       continue
     }
-    const url = URL.createObjectURL(file)
-    try {
-      const el = kind === 'video' ? await loadVideo(url) : await loadImage(url)
-      const width = el instanceof HTMLVideoElement ? el.videoWidth : el.naturalWidth
-      const height = el instanceof HTMLVideoElement ? el.videoHeight : el.naturalHeight
-      if (!width || !height) throw new Error('empty')
-      const fps = el instanceof HTMLVideoElement ? await measureFps(el) : null
-      const id = newId()
-      const { label, color } = nextLabel([...existing, ...tracks])
-      mediaRegistry.set(id, el)
-      tracks.push({
-        id,
-        label,
-        color,
-        name: file.name,
-        kind,
-        width,
-        height,
-        duration: el instanceof HTMLVideoElement && Number.isFinite(el.duration) ? el.duration : 0,
-        fps: fps ?? 30,
-        fpsEstimated: fps === null,
-        visible: true,
-        thumbnail: makeThumbnail(el, width, height),
-        sizeBytes: file.size
-      })
-    } catch {
-      URL.revokeObjectURL(url)
-      errors.push(
-        kind === 'video'
-          ? `${file.name}：无法解码（编码格式可能不受支持，ffmpeg 转码将在 P2 提供）`
-          : `${file.name}：无法解码图片`
-      )
+    const l = r.value
+    const id = newId()
+    const width = l.el instanceof HTMLVideoElement ? l.el.videoWidth : l.el.naturalWidth
+    const height = l.el instanceof HTMLVideoElement ? l.el.videoHeight : l.el.naturalHeight
+    let fps = 30
+    let fpsSource: TrackMeta['fpsSource'] = 'default'
+    let exact = false
+    if (l.el instanceof HTMLVideoElement) {
+      const dec = l.bytes ? await ExactDecoder.open(l.bytes).catch(() => null) : null
+      if (dec) {
+        exactRegistry.set(id, dec)
+        exact = true
+        fps = dec.fps
+        fpsSource = 'container'
+      } else if (l.probeFps) {
+        fps = l.probeFps
+        fpsSource = 'container'
+      } else {
+        const measured = await measureFps(l.el)
+        if (measured) {
+          fps = measured
+          fpsSource = 'measured'
+        }
+      }
     }
+    const { label, color } = nextLabel([...existing, ...tracks])
+    mediaRegistry.set(id, l.el)
+    tracks.push({
+      id,
+      label,
+      color,
+      name: inputs[i].name,
+      kind: l.kind,
+      width,
+      height,
+      duration: l.el instanceof HTMLVideoElement && Number.isFinite(l.el.duration) ? l.el.duration : 0,
+      fps,
+      fpsSource,
+      visible: true,
+      thumbnail: makeThumbnail(l.el, width, height),
+      sizeBytes: l.size,
+      path: l.path,
+      offset: 0,
+      exact,
+      source: l.source
+    })
   }
   return { tracks, errors }
 }
 
 export function disposeMedia(id: string): void {
-  const el = mediaRegistry.get(id)
-  if (!el) return
-  mediaRegistry.delete(id)
-  if (el instanceof HTMLVideoElement) {
-    el.pause()
-    URL.revokeObjectURL(el.src)
-    el.removeAttribute('src')
-    el.load()
-  } else {
-    URL.revokeObjectURL(el.src)
+  exactRegistry.get(id)?.close()
+  exactRegistry.delete(id)
+  for (const reg of [mediaRegistry, proxyRegistry] as Map<string, MediaElement>[]) {
+    const el = reg.get(id)
+    if (!el) continue
+    reg.delete(id)
+    if (el.src.startsWith('blob:')) URL.revokeObjectURL(el.src)
+    if (el instanceof HTMLVideoElement) {
+      el.pause()
+      el.removeAttribute('src')
+      el.load()
+    }
   }
 }

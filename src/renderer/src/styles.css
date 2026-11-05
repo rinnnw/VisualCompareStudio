@@ -97,6 +97,10 @@ select {
 .track-info { flex: 1; min-width: 0; }
 .track-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .track-meta { color: var(--muted); font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.tag { font-size: 10px; padding: 0 4px; border-radius: 3px; background: #26262c; color: var(--muted); line-height: 15px; }
+.tag.ok { background: rgba(198, 232, 58, 0.14); color: var(--accent-2); }
+.tag.warn { background: rgba(255, 194, 58, 0.14); color: #ffc23a; }
 .track-actions { display: flex; gap: 0; }
 .track-actions button { padding: 4px; color: var(--muted); }
 .track-actions button.on { color: var(--accent); background: transparent; }
@@ -178,12 +182,25 @@ input[type='range'] { accent-color: var(--accent); width: 100%; }
 .rates { display: flex; gap: 0; }
 .rates button { padding: 4px 6px; font-size: 12px; color: var(--muted); }
 .rates button.on { color: #111; background: var(--accent); }
+.t-time .exact { font-family: inherit; font-size: 10px; padding: 1px 5px; border-radius: 3px; }
+.t-time .exact.exact { background: rgba(198, 232, 58, 0.14); color: var(--accent-2); }
+.t-time .exact.pending { background: #26262c; color: var(--muted); }
 .t-note { color: var(--muted); font-size: 12px; white-space: nowrap; }
 
 .toast {
   position: fixed; right: 16px; bottom: 64px; max-width: 420px; padding: 10px 14px; border-radius: 8px;
   background: #26262c; border: 1px solid var(--line); box-shadow: 0 8px 30px rgba(0,0,0,.5); line-height: 1.6; cursor: pointer;
 }
+.jobs {
+  position: fixed; right: 16px; bottom: 64px; width: 340px; padding: 8px 12px; border-radius: 8px;
+  background: #26262c; border: 1px solid var(--line); box-shadow: 0 8px 30px rgba(0,0,0,.5); display: flex; flex-direction: column; gap: 6px;
+}
+.job { display: grid; grid-template-columns: 1fr 80px 36px; gap: 8px; align-items: center; font-size: 12px; }
+.job-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.job-bar { height: 4px; background: var(--bg); border-radius: 2px; overflow: hidden; }
+.job-bar span { display: block; height: 100%; background: var(--accent); }
+.job-pct { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.jobs + .toast { bottom: 140px; }
 .drop-overlay {
   position: fixed; inset: 0; display: grid; place-items: center; font-size: 20px; font-weight: 600;
   background: rgba(255, 107, 53, 0.12); border: 3px dashed var(--accent); pointer-events: none;

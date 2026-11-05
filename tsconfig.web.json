@@ -13,5 +13,5 @@
     "isolatedModules": true,
     "composite": true
   },
-  "include": ["src/renderer/src/**/*", "src/preload/*.d.ts", "tests/**/*"]
+  "include": ["src/renderer/src/**/*", "src/preload/*.d.ts", "src/shared/**/*", "src/main/probe.ts", "tests/**/*"]
 }

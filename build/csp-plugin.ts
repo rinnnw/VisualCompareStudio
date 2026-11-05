@@ -6,8 +6,9 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "media-src 'self' blob:",
+  "img-src 'self' data: blob: vcs-media:",
+  "media-src 'self' blob: vcs-media:",
+  "connect-src 'self' blob: vcs-media:",
   "worker-src 'self' blob:"
 ].join('; ')
 

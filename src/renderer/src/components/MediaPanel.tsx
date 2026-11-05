@@ -4,9 +4,48 @@ import { activeTracks, MAX_TRACKS, SMOOTH_VIDEO_LIMIT, effectiveReference } from
 import { disposeMedia } from '../core/media'
 import { formatDuration } from '../core/time'
 import { Icon } from './Icon'
+import type { TrackMeta } from '../core/types'
 
 const formatBytes = (b: number): string =>
   b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`
+
+const PLAN_LABEL: Record<string, string> = { remux: '已重新封装', transcode: '已转码' }
+
+/** Small badges describing how faithfully the track is shown. */
+function TrackTags({ t }: { t: TrackMeta }): React.JSX.Element | null {
+  const tags: { text: string; title: string; tone?: 'ok' | 'warn' }[] = []
+  if (t.kind === 'video') {
+    if (t.exact) tags.push({ text: '帧精确', title: '暂停和步进时逐帧精确解码（WebCodecs）', tone: 'ok' })
+    const plan = PLAN_LABEL[t.source.plan]
+    if (plan)
+      tags.push({
+        text: plan,
+        title:
+          t.source.plan === 'remux'
+            ? '视频流原样复制到 MP4，像素不变'
+            : `原格式（${t.source.codec ?? '未知'}${t.source.bitDepth > 8 ? `，${t.source.bitDepth} bit` : ''}）无法直接解码，已转为近无损 H.264（8 bit 4:2:0），像素会有细微变化`,
+        tone: t.source.plan === 'transcode' ? 'warn' : undefined
+      })
+    if (t.source.codec) tags.push({ text: t.source.codec.toUpperCase(), title: '视频编码' })
+  }
+  if (t.source.plan !== 'browser' && t.kind === 'video') {
+    tags.push(
+      t.source.colorSpace
+        ? { text: t.source.colorSpace.toUpperCase(), title: '文件标注的色彩矩阵' }
+        : { text: '无色彩标签', title: '文件没有标注色彩空间，播放器会按分辨率猜测（标清 BT.601，高清 BT.709）', tone: 'warn' }
+    )
+  }
+  if (!tags.length) return null
+  return (
+    <div className="tags">
+      {tags.map((g) => (
+        <span key={g.text} className={`tag${g.tone ? ` ${g.tone}` : ''}`} title={g.title}>
+          {g.text}
+        </span>
+      ))}
+    </div>
+  )
+}
 
 export function MediaPanel({ onImport }: { onImport: () => void }): React.JSX.Element {
   const s = useStaticState()
@@ -88,12 +127,13 @@ export function MediaPanel({ onImport }: { onImport: () => void }): React.JSX.El
                 {t.kind === 'video' && (
                   <>
                     {' '}
-                    · {formatDuration(t.duration)} · {t.fpsEstimated ? '~' : ''}
+                    · {formatDuration(t.duration)} · {t.fpsSource === 'container' ? '' : '~'}
                     {t.fps}fps
                   </>
                 )}
                 {' '}· {formatBytes(t.sizeBytes)}
               </div>
+              <TrackTags t={t} />
             </div>
             <div className="track-actions">
               <button

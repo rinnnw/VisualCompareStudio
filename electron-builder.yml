@@ -6,14 +6,16 @@ directories:
 files:
   - out/**
   - package.json
-asarUnpack: []
+# ffmpeg is spawned as a separate process, so it must live outside the asar archive.
+asarUnpack:
+  - node_modules/ffmpeg-static/ffmpeg
+  - node_modules/ffmpeg-static/ffmpeg.exe
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 
 mac:
   category: public.app-category.video
-  target:
-    - target: dmg
-      arch: [arm64, x64]
+  # Built per architecture (see `dist:mac`) so each dmg carries the matching ffmpeg binary.
+  target: [dmg]
   hardenedRuntime: true
   # Signing / notarization is picked up from env when configured:
   # CSC_LINK, CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
@@ -21,8 +23,9 @@ mac:
 
 win:
   target:
+    # ffmpeg-static has no Windows arm64 build; the x64 app runs on Windows on ARM via emulation.
     - target: nsis
-      arch: [x64, arm64]
+      arch: [x64]
   # Code signing is picked up from env when configured: CSC_LINK, CSC_KEY_PASSWORD
 
 nsis:

@@ -9,22 +9,9 @@ import {
   type ModeInputs
 } from '../src/renderer/src/core/modes'
 import type { TrackMeta } from '../src/renderer/src/core/types'
+import { makeTrack } from './fixtures'
 
-const track = (id: string, visible = true): TrackMeta => ({
-  id,
-  label: id.toUpperCase(),
-  color: '#fff',
-  name: `${id}.mp4`,
-  kind: 'video',
-  width: 1920,
-  height: 1080,
-  duration: 5,
-  fps: 30,
-  fpsEstimated: false,
-  visible,
-  thumbnail: '',
-  sizeBytes: 1
-})
+const track = (id: string, visible = true): TrackMeta => makeTrack(id, { visible })
 
 const state = (over: Partial<ModeInputs> = {}): ModeInputs => ({
   tracks: [track('a'), track('b')],

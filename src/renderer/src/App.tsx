@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { masterFps, PLAYBACK_RATES, timelineDuration, useStore } from './store'
-import { loadFiles } from './core/media'
+import { loadSources } from './core/media'
 import { stepFrame } from './core/time'
 import { buildScene } from './core/scene'
 import { oneToOneZoom } from './core/view'
@@ -8,7 +8,7 @@ import { Toolbar } from './components/Toolbar'
 import { MediaPanel } from './components/MediaPanel'
 import { Viewer } from './components/Viewer'
 import { Transport } from './components/Transport'
-import { Toast } from './components/Toast'
+import { Jobs, Toast } from './components/Toast'
 
 const isTyping = (el: EventTarget | null): boolean =>
   el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') &&
@@ -24,7 +24,10 @@ export function App(): React.JSX.Element {
     if (files.length === 0) return
     const s = useStore.getState()
     s.showToast(`正在导入 ${files.length} 个文件…`)
-    const { tracks, errors } = await loadFiles(files, useStore.getState().tracks)
+    const { tracks, errors } = await loadSources(
+      files.map((file) => ({ name: file.name, file })),
+      useStore.getState().tracks
+    )
     useStore.getState().addTracks(tracks)
     const after = useStore.getState()
     if (errors.length) after.showToast(errors.join('\n'))
@@ -37,6 +40,9 @@ export function App(): React.JSX.Element {
     const r = el?.getBoundingClientRect()
     return { w: r?.width ?? 0, h: r?.height ?? 0 }
   }, [])
+
+  // Background ffmpeg jobs (Electron only)
+  useEffect(() => window.vcs?.onJobProgress((p) => useStore.getState().setJob(p.jobId, p.progress, p.label)), [])
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -186,6 +192,7 @@ export function App(): React.JSX.Element {
         }}
       />
       {dragging && <div className="drop-overlay">松开以导入</div>}
+      <Jobs />
       <Toast />
     </div>
   )

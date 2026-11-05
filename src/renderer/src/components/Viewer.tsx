@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { GLRenderer } from '../gl/renderer'
-import { PlaybackEngine } from '../core/playback'
-import { mediaRegistry } from '../core/media'
+import { PlaybackEngine, playbackElement } from '../core/playback'
+import { mediaRegistry, proxyRegistry } from '../core/media'
+import { ExactFrameManager } from '../core/exactframes'
+import type { TexSource } from '../gl/renderer'
 import { buildScene, cellAt, type SceneCell } from '../core/scene'
 import { activeTracks, resolveMode, effectiveReference } from '../core/modes'
 import { panBy, zoomAt } from '../core/view'
@@ -67,18 +69,19 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
     }
     const engine = new PlaybackEngine()
     let needsRender = true
+    const exact = new ExactFrameManager(() => (needsRender = true))
     let raf = 0
-    const watched = new Map<string, HTMLVideoElement>()
     const unsub = useStore.subscribe(() => (needsRender = true))
 
+    const watched = new Map<HTMLVideoElement, string>()
     const watchVideos = (): void => {
-      for (const [id, el] of mediaRegistry) {
-        if (watched.has(id) || !(el instanceof HTMLVideoElement)) continue
-        watched.set(id, el)
+      for (const [id, el] of [...mediaRegistry, ...proxyRegistry]) {
+        if (!(el instanceof HTMLVideoElement) || watched.has(el)) continue
+        watched.set(el, id)
         const onFrame = (): void => {
           renderer?.markDirty(id)
           needsRender = true
-          if (watched.get(id) === el) el.requestVideoFrameCallback(onFrame)
+          if (watched.has(el)) el.requestVideoFrameCallback(onFrame)
         }
         el.requestVideoFrameCallback?.(onFrame)
         el.addEventListener('seeked', () => {
@@ -86,14 +89,21 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
           needsRender = true
         })
       }
-      for (const id of [...watched.keys()]) if (!mediaRegistry.has(id)) watched.delete(id)
+      for (const [el, id] of [...watched]) if (mediaRegistry.get(id) !== el && proxyRegistry.get(id) !== el) watched.delete(el)
     }
 
-    const loop = (): void => {
+    const sources = new Map<string, TexSource>()
+    const loop = (now: number): void => {
       raf = requestAnimationFrame(loop)
       watchVideos()
-      engine.tick()
-      const s = useStore.getState()
+      engine.tick(now)
+      let s = useStore.getState()
+      exact.update(s)
+      const exactState = exact.allExact(s)
+      if (exactState !== s.exactState) {
+        useStore.setState({ exactState })
+        s = useStore.getState()
+      }
       if (s.playing && !HAS_RVFC) {
         // Without requestVideoFrameCallback we can't tell when a new frame arrives: re-upload each tick.
         for (const t of activeTracks(s.tracks)) if (t.kind === 'video') renderer?.markDirty(t.id)
@@ -106,13 +116,22 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
       renderer.resize(w, h, dpr)
       renderer.prune(new Set(s.tracks.map((t) => t.id)))
       const scene = buildScene(s, w, h)
-      renderer.render({ cells: scene, sliderPos: s.sliderPos, diff: s.diff }, mediaRegistry, dpr)
+      sources.clear()
+      for (const t of s.tracks) {
+        const el = mediaRegistry.get(t.id)
+        if (!el) continue
+        if (t.kind !== 'video') sources.set(t.id, el)
+        else if (s.playing) sources.set(t.id, playbackElement(s, t.id) ?? el)
+        else sources.set(t.id, exact.frameFor(t.id) ?? el)
+      }
+      renderer.render({ cells: scene, sliderPos: s.sliderPos, diff: s.diff }, sources, dpr)
     }
     raf = requestAnimationFrame(loop)
     return () => {
       cancelAnimationFrame(raf)
       unsub()
       watched.clear()
+      exact.clear()
       renderer?.dispose()
     }
   }, [])
