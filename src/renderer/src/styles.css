@@ -699,3 +699,31 @@ input[type='range'] { accent-color: var(--accent); }
 .ds-summary .muted { color: var(--text-3); }
 .ds-summary b { font-variant-numeric: tabular-nums; }
 [hidden] { display: none !important; }
+
+/* ==========================================================================
+   Projects
+   ========================================================================== */
+.project-chip { position: relative; flex-shrink: 1; min-width: 0; }
+.project-chip .menu > .btn { max-width: 220px; height: 30px; padding: 0 8px 0 9px; border: 1px solid var(--line-2); background: var(--surface); }
+.project-chip .menu > .btn .btn-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.project-chip.status-quick .menu > .btn > svg:first-child { color: var(--lime); }
+.project-chip:not(.status-quick) .menu > .btn > svg:first-child { color: var(--accent); }
+.project-chip.status-dirty .menu > .btn::after, .project-chip.status-saving .menu > .btn::after,
+.project-chip.status-error .menu > .btn::after {
+  content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn);
+}
+.project-chip.status-error .menu > .btn::after { background: var(--danger); }
+
+.continue { width: min(560px, 100%); }
+.continue h4 { margin: 4px 0 8px; font-size: 11px; font-weight: 600; color: var(--text-3); letter-spacing: 0.04em; }
+.continue ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.continue button {
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: var(--r-lg); text-align: left;
+  background: var(--surface); border: 1px solid var(--line); color: var(--text);
+}
+.continue button:hover { border-color: var(--accent-line); background: var(--surface-2); }
+.continue button > svg { color: var(--accent); flex-shrink: 0; }
+.c-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.c-main strong { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-main small { font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-side { font-size: 11px; color: var(--text-3); flex-shrink: 0; }

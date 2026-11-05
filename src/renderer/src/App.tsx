@@ -18,7 +18,7 @@ import { TooltipLayer } from './components/ui'
 import { InfoPanel } from './components/InfoPanel'
 import { DatasetDialog } from './components/DatasetDialog'
 import { SampleBar } from './components/SampleBar'
-import { openProject, saveProject } from './core/project'
+import { initProjects, openProject, saveProject } from './core/project'
 
 const isTyping = (el: EventTarget | null): boolean =>
   el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') &&
@@ -51,6 +51,24 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('paste', onPaste)
   }, [])
 
+  // Projects: autosave, recent list, last session, files opened from the OS
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    let cancelled = false
+    void initProjects().then((fn) => (cancelled ? fn() : (stop = fn)))
+    return () => {
+      cancelled = true
+      stop?.()
+    }
+  }, [])
+
+  // Window title: project name and save state
+  const project = useStore((s) => s.project)
+  const saveStatus = useStore((s) => s.saveStatus)
+  useEffect(() => {
+    document.title = project ? `${project.name}${saveStatus === 'dirty' || saveStatus === 'error' ? ' •' : ''} — VisualCompare Studio` : 'VisualCompare Studio'
+  }, [project, saveStatus])
+
   // Background ffmpeg jobs (Electron only)
   useEffect(() => window.vcs?.onJobProgress((p) => useStore.getState().setJob(p.jobId, p.progress, p.label)), [])
 
@@ -69,6 +87,7 @@ export function App(): React.JSX.Element {
         if (k === 'd' && e.shiftKey) void importFolders()
         else if (k === 'o' && e.shiftKey) void openProject()
         else if (k === 'o') openPicker()
+        else if (k === 's' && e.shiftKey) void saveProject({ as: true })
         else if (k === 's') void saveProject()
         else if (k === 'e' && s.tracks.length) setExportOpen(true)
         else return

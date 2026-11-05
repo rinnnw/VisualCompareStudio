@@ -1,5 +1,8 @@
 import { Icon, type IconName } from './Icon'
 import { importClipboard, importFolders } from '../core/importing'
+import { openProject, openProjectPath, restoreSession } from '../core/project'
+import { useStore } from '../store'
+import type { ProjectFile } from '../../../shared/media-types'
 
 const MOD = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
@@ -9,7 +12,65 @@ const TIPS: { icon: IconName; title: string; text: string }[] = [
   { icon: 'chart', title: '逐帧精确 + 指标', text: 'PSNR / SSIM / 色差，暂停时每一帧都精确解码' }
 ]
 
+const timeAgo = (iso: string): string => {
+  const d = (Date.now() - Date.parse(iso)) / 1000
+  if (!Number.isFinite(d)) return ''
+  if (d < 60) return '刚刚'
+  if (d < 3600) return `${Math.floor(d / 60)} 分钟前`
+  if (d < 86400) return `${Math.floor(d / 3600)} 小时前`
+  if (d < 86400 * 30) return `${Math.floor(d / 86400)} 天前`
+  return new Date(iso).toLocaleDateString()
+}
+
+const sessionSummary = (p: ProjectFile): string =>
+  p.dataset
+    ? `数据集 · ${p.dataset.methods.map((m) => m.name).join(' / ')}`
+    : p.tracks
+        .slice(0, 4)
+        .map((t) => t.name)
+        .join('、') + (p.tracks.length > 4 ? ` 等 ${p.tracks.length} 个` : '')
+
+/** Recent projects and the last quick compare, shown on the start page. */
+function Continue(): React.JSX.Element | null {
+  const recent = useStore((s) => s.recent)
+  const last = useStore((s) => s.lastSession)
+  const shown = recent.filter((r) => !r.missing).slice(0, 5)
+  if (!shown.length && !last) return null
+  return (
+    <section className="continue" data-testid="start-continue">
+      <h4>继续</h4>
+      <ul>
+        {last && (
+          <li>
+            <button onClick={() => void restoreSession()} data-testid="restore-session">
+              <Icon name="reset" size={16} />
+              <span className="c-main">
+                <strong>恢复上次的快速对比</strong>
+                <small>{sessionSummary(last.project)}</small>
+              </span>
+              <span className="c-side">{timeAgo(last.project.savedAt)}</span>
+            </button>
+          </li>
+        )}
+        {shown.map((r) => (
+          <li key={r.path}>
+            <button onClick={() => void openProjectPath(r.path)} data-tip={r.path} data-testid="recent-project">
+              <Icon name="folder" size={16} />
+              <span className="c-main">
+                <strong>{r.name}</strong>
+                <small>{r.summary}</small>
+              </span>
+              <span className="c-side">{timeAgo(r.openedAt)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 export function EmptyState({ onImport, onImportUrl, hasHidden }: { onImport: () => void; onImportUrl: () => void; hasHidden: boolean }): React.JSX.Element {
+  const hasContinue = useStore((s) => s.lastSession !== null || s.recent.some((r) => !r.missing))
   if (hasHidden) {
     return (
       <div className="empty" onPointerDown={(e) => e.stopPropagation()}>
@@ -40,12 +101,21 @@ export function EmptyState({ onImport, onImportUrl, hasHidden }: { onImport: () 
           <span className="btn-text">从网址导入</span>
         </button>
         {window.vcs && (
+          <button className="btn btn-label" onClick={() => void openProject()}>
+            <Icon name="folder" />
+            <span className="btn-text">打开项目</span>
+          </button>
+        )}
+        {window.vcs && (
           <button className="btn btn-label" onClick={() => void importFolders()} data-tip="每个文件夹一种方法，按文件名自动配对">
             <Icon name="dataset" />
             <span className="btn-text">导入数据集文件夹</span>
           </button>
         )}
       </div>
+      {hasContinue ? (
+        <Continue />
+      ) : (
       <ul className="empty-tips">
         {TIPS.map((t) => (
           <li key={t.title}>
@@ -57,6 +127,7 @@ export function EmptyState({ onImport, onImportUrl, hasHidden }: { onImport: () 
           </li>
         ))}
       </ul>
+      )}
       <p className="empty-formats">支持 MP4 · MOV · WebM · MKV · ProRes · PNG · JPEG · WebP · AVIF · HEIC · TIFF · EXR · PSD 等</p>
     </div>
   )

@@ -28,9 +28,9 @@ export function SampleBar(): React.JSX.Element | null {
       <label className="sb-pos" data-tip="跳到第几个样本">
         <input
           type="number"
-          min={1}
+          min={n ? 1 : 0}
           max={n}
-          value={index + 1}
+          value={n ? index + 1 : 0}
           onChange={(e) => {
             const v = Number(e.target.value)
             if (Number.isFinite(v)) void showSample(v - 1)

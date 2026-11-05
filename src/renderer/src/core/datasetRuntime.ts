@@ -2,7 +2,7 @@ import { attachMedia, detachMedia, disposeLoaded, loadMedia, describeError, type
 import { nextLabel } from './modes'
 import { disposeMedia } from './media'
 import type { Dataset } from './dataset'
-import type { TrackMeta } from './types'
+import type { Alignment, TrackMeta } from './types'
 import { useStore } from '../store'
 
 /**
@@ -47,7 +47,15 @@ function prefetch(ds: Dataset, index: number): void {
 }
 
 /** Replaces the current comparison with one track per method and shows the first sample. */
-export async function openDataset(ds: Dataset, startIndex = 0): Promise<void> {
+export interface OpenDatasetOptions {
+  /** Saved per-method track styles (projects). */
+  styles?: Record<string, { label: string; color: string; visible: boolean }>
+  /** Method whose track becomes the reference instead of the dataset's reference folder. */
+  referenceMethodId?: string
+  datasetAlignments?: Record<string, Record<string, Alignment>>
+}
+
+export async function openDataset(ds: Dataset, startIndex = 0, opts: OpenDatasetOptions = {}): Promise<void> {
   closeDataset()
   shownIndex = -1
   const st = useStore.getState()
@@ -55,11 +63,11 @@ export async function openDataset(ds: Dataset, startIndex = 0): Promise<void> {
   for (const t of st.tracks) disposeMedia(t.id)
   const tracks: TrackMeta[] = []
   for (const m of ds.methods) {
-    const { label, color } = nextLabel(tracks)
+    const style = opts.styles?.[m.id] ?? nextLabel(tracks)
     tracks.push({
       id: `ds-${m.id}`,
-      label,
-      color,
+      label: style.label,
+      color: style.color,
       name: m.name,
       methodId: m.id,
       fileName: null,
@@ -70,7 +78,7 @@ export async function openDataset(ds: Dataset, startIndex = 0): Promise<void> {
       duration: 0,
       fps: 30,
       fpsSource: 'default',
-      visible: true,
+      visible: opts.styles?.[m.id]?.visible ?? true,
       thumbnail: '',
       sizeBytes: 0,
       path: null,
@@ -83,9 +91,9 @@ export async function openDataset(ds: Dataset, startIndex = 0): Promise<void> {
     tracks,
     dataset: ds,
     sampleIndex: 0,
-    datasetAlignments: {},
+    datasetAlignments: opts.datasetAlignments ?? {},
     alignments: {},
-    referenceId: `ds-${ds.referenceMethodId}`,
+    referenceId: `ds-${opts.referenceMethodId && ds.methods.some((m) => m.id === opts.referenceMethodId) ? opts.referenceMethodId : ds.referenceMethodId}`,
     audioId: null,
     pair: null,
     selection: [],

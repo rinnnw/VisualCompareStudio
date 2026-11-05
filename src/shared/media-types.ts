@@ -58,10 +58,13 @@ export interface JobProgress {
 
 export interface ProjectFile {
   app: 'VisualCompareStudio'
-  version: 1
+  /** 1: tracks + settings. 2: adds relative paths, string track keys for alignments, datasets. */
+  version: 1 | 2
   savedAt: string
   tracks: {
     path: string
+    /** Path relative to the project file (written on save, used when the absolute path moved). */
+    rel?: string
     name: string
     label: string
     color: string
@@ -71,6 +74,32 @@ export interface ProjectFile {
   referenceIndex: number
   audioIndex: number
   settings: Record<string, unknown>
+  dataset?: ProjectDataset
+}
+
+export interface ProjectDataset {
+  methods: { id: string; name: string; folder: string; rel?: string; label: string; color: string; visible: boolean }[]
+  referenceMethodId: string
+  /** Method whose track is the current reference (the user can star another method). */
+  activeReferenceMethodId?: string
+  sampleKey: string | null
+  /** Per-sample alignments by method id. */
+  alignments: Record<string, Record<string, { refMethodId: string; m: number[]; manual: boolean; score: number | null; clip?: unknown }>>
+}
+
+export interface OpenedProject {
+  path: string
+  project: ProjectFile
+  /** Files or folders that could not be found (neither absolute nor relative to the project). */
+  missing: string[]
+}
+
+export interface RecentProject {
+  path: string
+  name: string
+  openedAt: string
+  summary: string
+  missing?: boolean
 }
 
 export interface ExportStartOptions {
@@ -96,7 +125,7 @@ export interface VcsApi {
   /** Lists the media files directly inside each folder. */
   scanFolders: (
     folders: string[]
-  ) => Promise<{ folder: string; name: string; files: { name: string; path: string; size: number }[]; subfolders: string[] }[]>
+  ) => Promise<{ folder: string; name: string; files: { name: string; path: string; size: number }[]; subfolders: string[]; missing?: boolean }[]>
   /** Which of the given paths are directories (for drag and drop). */
   pathKinds: (paths: string[]) => Promise<{ path: string; directory: boolean }[]>
   /** First `maxBytes` of a file the user opened (for EXIF / ICC / PNG text metadata). */
@@ -104,8 +133,19 @@ export interface VcsApi {
   /** Downloads an http(s) URL into the cache; resolves with the local path and a display name. */
   downloadUrl: (url: string) => Promise<{ path: string; name: string }>
   onJobProgress: (cb: (p: JobProgress) => void) => () => void
-  saveProject: (project: ProjectFile, suggestedName: string) => Promise<string | null>
-  openProject: () => Promise<{ path: string; project: ProjectFile } | null>
+  /** Writes the project; with `path` null a save dialog asks where. Resolves with the path (null if cancelled). */
+  saveProject: (project: ProjectFile, path: string | null, suggestedName: string) => Promise<string | null>
+  openProject: () => Promise<OpenedProject | null>
+  readProject: (path: string) => Promise<OpenedProject>
+  relinkPaths: (missing: string[], folder: string) => Promise<Record<string, string>>
+  recentProjects: () => Promise<RecentProject[]>
+  forgetRecent: (path: string) => Promise<void>
+  saveSession: (project: ProjectFile) => Promise<void>
+  clearSession: () => Promise<void>
+  loadSession: () => Promise<{ project: ProjectFile; missing: string[] } | null>
+  /** A project the OS asked to open at launch (file association / argv), once. */
+  takePendingOpen: () => Promise<string | null>
+  onOpenRequest: (cb: (path: string) => void) => () => void
   saveFile: (data: ArrayBuffer, suggestedName: string, filters: { name: string; extensions: string[] }[]) => Promise<string | null>
   exportStart: (opts: ExportStartOptions) => Promise<{ exportId: string; path: string } | null>
   exportFrame: (exportId: string, rgba: ArrayBuffer) => Promise<void>

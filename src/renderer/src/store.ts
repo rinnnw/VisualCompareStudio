@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { activeTracks, availableModes, effectiveReference, MAX_TRACKS, shuffled } from './core/modes'
 import type { Alignment, DiffSettings, DisplaySettings, TrackMeta, ViewMode, ViewState } from './core/types'
 import type { Dataset, FolderScan } from './core/dataset'
+import type { ProjectFile, RecentProject } from '../../shared/media-types'
 import type { MetricResult } from './core/metrics'
 import { DEFAULT_VIEW } from './core/view'
 
@@ -52,6 +53,13 @@ export interface AppState {
   /** Folders waiting for confirmation in the dataset import dialog. */
   datasetDialog: FolderScan[] | null
   panelTab: 'tracks' | 'samples'
+  /** The open project file; null for a quick compare (autosaved as the last session only). */
+  project: { path: string; name: string } | null
+  saveStatus: 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
+  /** Files or folders of the opened project/session that couldn't be found. */
+  relink: { missing: string[]; project: ProjectFile; path: string | null } | null
+  recent: RecentProject[]
+  lastSession: { project: ProjectFile; missing: string[] } | null
   /** Per-sample alignments (alignment depends on the images, so it is kept per sample). */
   datasetAlignments: Record<string, Record<string, Alignment>>
   alignOn: boolean
@@ -175,6 +183,11 @@ export const useStore = create<AppState>()((set, get) => ({
   sampleLoading: false,
   datasetDialog: null,
   panelTab: 'tracks',
+  project: null,
+  saveStatus: 'idle',
+  relink: null,
+  recent: [],
+  lastSession: null,
   datasetAlignments: {},
   alignOn: true,
   alignOpen: false,

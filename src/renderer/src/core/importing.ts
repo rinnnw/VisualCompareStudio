@@ -1,5 +1,6 @@
 import { loadSources, pastedName, sourceFromUrl, type SourceInput } from './media'
 import { useStore } from '../store'
+import { openProjectPath } from './project'
 
 export async function importSources(inputs: SourceInput[]): Promise<void> {
   if (inputs.length === 0) return
@@ -103,6 +104,10 @@ export async function importDropped(files: File[]): Promise<void> {
   const vcs = window.vcs
   if (!vcs) return importFiles(files)
   const paths = files.map((f) => vcs.getPathForFile(f))
+  const proj = paths.find((p) => /\.vcsproj$/i.test(p))
+  if (proj) {
+    return openProjectPath(proj)
+  }
   const kinds = paths.some(Boolean) ? await vcs.pathKinds(paths.filter(Boolean)) : []
   const dirs = new Set(kinds.filter((k) => k.directory).map((k) => k.path))
   if (dirs.size) return importFolders([...dirs])

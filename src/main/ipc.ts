@@ -1,42 +1,22 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { readdir, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { isMediaFile } from '../shared/media-ext'
 import { ExportManager } from './export'
 import type { MediaService } from './media-service'
-import type { ExportStartOptions, PrepareOptions, ProjectFile } from '../shared/media-types'
-
-const PROJECT_FILTERS = [{ name: 'VisualCompare 项目', extensions: ['vcsproj'] }]
+import type { ExportStartOptions, PrepareOptions } from '../shared/media-types'
+import { registerProjectIpc } from './projects'
 
 export function registerIpc(media: MediaService, exporter: ExportManager): void {
   const win = (e: Electron.IpcMainInvokeEvent): BrowserWindow | undefined =>
     BrowserWindow.fromWebContents(e.sender) ?? undefined
 
+  registerProjectIpc()
   ipcMain.handle('media:prepare', (_e, path: string, opts?: PrepareOptions) => media.prepare(String(path), opts ?? {}))
   ipcMain.handle('media:proxy', (_e, path: string) => media.createProxy(String(path)))
   ipcMain.handle('media:save-temp', (_e, data: ArrayBuffer, name: string) => media.saveTemp(data, String(name)))
   ipcMain.handle('media:read-head', (_e, path: string, maxBytes: number) => media.readHead(String(path), Number(maxBytes)))
   ipcMain.handle('media:download', (_e, url: string) => media.download(String(url)))
-
-  ipcMain.handle('project:save', async (e, project: ProjectFile, suggestedName: string) => {
-    const w = win(e)
-    const opts = { defaultPath: suggestedName, filters: PROJECT_FILTERS }
-    const res = w ? await dialog.showSaveDialog(w, opts) : await dialog.showSaveDialog(opts)
-    if (res.canceled || !res.filePath) return null
-    await writeFile(res.filePath, JSON.stringify(project, null, 2), 'utf8')
-    return res.filePath
-  })
-
-  ipcMain.handle('project:open', async (e) => {
-    const w = win(e)
-    const opts = { filters: PROJECT_FILTERS, properties: ['openFile' as const] }
-    const res = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
-    if (res.canceled || !res.filePaths[0]) return null
-    const path = res.filePaths[0]
-    const project = JSON.parse(await readFile(path, 'utf8')) as ProjectFile
-    if (project.app !== 'VisualCompareStudio') throw new Error('不是 VisualCompare 项目文件')
-    return { path, project }
-  })
 
   ipcMain.handle(
     'file:save',
@@ -71,7 +51,8 @@ export function registerIpc(media: MediaService, exporter: ExportManager): void 
   ipcMain.handle('dataset:scan', async (_e, folders: string[]) =>
     Promise.all(
       folders.map(async (folder) => {
-        const entries = await readdir(String(folder), { withFileTypes: true })
+        const entries = await readdir(String(folder), { withFileTypes: true }).catch(() => null)
+        if (!entries) return { folder: String(folder), name: basename(String(folder)), files: [], subfolders: [], missing: true }
         const subfolders = entries.filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => join(String(folder), d.name))
         const files = await Promise.all(
           entries

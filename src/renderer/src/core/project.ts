@@ -1,7 +1,22 @@
 import { disposeMedia, loadSources } from './media'
+import { closeDataset, openDataset } from './datasetRuntime'
+import { buildDataset, type FolderScan } from './dataset'
 import { useStore, type AppState } from '../store'
-import type { ProjectFile } from '../../../shared/media-types'
+import type { OpenedProject, ProjectDataset, ProjectFile } from '../../../shared/media-types'
 import type { Alignment, DiffSettings, ViewMode, ViewState } from './types'
+
+/** An alignment with its tracks named by stable keys: `#3` = 4th saved file, `ds-m1` = dataset method m1. */
+interface SavedAlignment {
+  key?: string
+  refKey?: string
+  /** v1 projects: saved track indices. */
+  index?: number
+  refIndex?: number
+  m: Alignment['m']
+  manual: boolean
+  score: number | null
+  clip?: Alignment['clip']
+}
 
 interface Settings {
   mode: ViewMode
@@ -12,17 +27,35 @@ interface Settings {
   loop: boolean
   rate: number
   time: number
-  pairIndices: [number, number] | null
+  pairIndices?: [number, number] | null
+  pairKeys?: [string, string] | null
   alignOn?: boolean
-  /** Alignment per saved track index (the reference is stored as an index too). */
-  alignments?: { index: number; refIndex: number; m: Alignment['m']; manual: boolean; score: number | null; clip?: Alignment['clip'] }[]
+  alignments?: SavedAlignment[]
 }
+
+const isDatasetTrack = (id: string): boolean => id.startsWith('ds-')
+
+// ---------------------------------------------------------------- build
 
 /** Serialisable snapshot of the comparison. Tracks without a path on disk cannot be saved. */
 export function buildProject(s: AppState): { project: ProjectFile; skipped: string[] } {
-  const saved = s.tracks.filter((t) => t.path)
-  const skipped = s.tracks.filter((t) => !t.path).map((t) => t.name)
-  const index = (id: string | null): number => saved.findIndex((t) => t.id === id)
+  const plain = s.tracks.filter((t) => !t.methodId)
+  const saved = plain.filter((t) => t.path)
+  const skipped = plain.filter((t) => !t.path).map((t) => t.name)
+  const keyOf = (id: string | null): string | null => {
+    if (!id) return null
+    if (isDatasetTrack(id) && s.dataset) return id
+    const i = saved.findIndex((t) => t.id === id)
+    return i >= 0 ? `#${i}` : null
+  }
+  const saveAlignments = (map: Record<string, Alignment>): SavedAlignment[] =>
+    Object.entries(map).flatMap(([id, a]) => {
+      const key = keyOf(id)
+      const refKey = keyOf(a.refId)
+      return key && refKey ? [{ key, refKey, m: a.m, manual: a.manual, score: a.score, clip: a.clip }] : []
+    })
+  const pairKeys = s.pair ? ([keyOf(s.pair[0]), keyOf(s.pair[1])] as const) : null
+
   const settings: Settings = {
     mode: s.pair ? s.modeBeforePair : s.mode,
     gridCols: s.gridCols,
@@ -32,102 +65,376 @@ export function buildProject(s: AppState): { project: ProjectFile; skipped: stri
     loop: s.loop,
     rate: s.rate,
     time: s.time,
-    pairIndices: s.pair ? [index(s.pair[0]), index(s.pair[1])] : null,
+    pairKeys: pairKeys?.[0] && pairKeys[1] ? [pairKeys[0], pairKeys[1]] : null,
     alignOn: s.alignOn,
-    alignments: Object.entries(s.alignments)
-      .map(([id, a]) => ({ index: index(id), refIndex: index(a.refId), m: a.m, manual: a.manual, score: a.score, clip: a.clip }))
-      .filter((a) => a.index >= 0 && a.refIndex >= 0)
+    alignments: saveAlignments(s.alignments)
   }
+
+  let dataset: ProjectDataset | undefined
+  if (s.dataset) {
+    const ds = s.dataset
+    const current = ds.samples[s.sampleIndex]?.key ?? null
+    const perSample: ProjectDataset['alignments'] = {}
+    const all = { ...s.datasetAlignments, ...(current ? { [current]: s.alignments } : {}) }
+    for (const [key, map] of Object.entries(all)) {
+      // Only method→method alignments are per sample; individual files are aligned in settings.
+      const list = saveAlignments(map).filter((a) => isDatasetTrack(a.key!) && isDatasetTrack(a.refKey!))
+      if (list.length) perSample[key] = Object.fromEntries(list.map((a) => [a.key!, { refMethodId: a.refKey!, m: a.m, manual: a.manual, score: a.score, clip: a.clip }]))
+    }
+    const ref = s.referenceId && isDatasetTrack(s.referenceId) ? s.referenceId.slice(3) : undefined
+    dataset = {
+      methods: ds.methods.map((m) => {
+        const t = s.tracks.find((x) => x.methodId === m.id)
+        return { id: m.id, name: m.name, folder: m.folder, label: t?.label ?? '', color: t?.color ?? '', visible: t?.visible ?? true }
+      }),
+      referenceMethodId: ds.referenceMethodId,
+      activeReferenceMethodId: ref,
+      sampleKey: current,
+      alignments: perSample
+    }
+  }
+
   return {
     project: {
       app: 'VisualCompareStudio',
-      version: 1,
+      version: 2,
       savedAt: new Date().toISOString(),
-      tracks: saved.map((t) => ({ path: t.path!, name: t.name, label: t.label, color: t.color, offset: t.offset, visible: t.visible })),
-      referenceIndex: index(s.referenceId),
-      audioIndex: index(s.audioId),
-      settings: settings as unknown as Record<string, unknown>
+      tracks: [
+        ...saved.map((t) => ({ path: t.path!, name: t.name, label: t.label, color: t.color, offset: t.offset, visible: t.visible })),
+        // Files that couldn't be found stay in the project until they're relinked or dismissed.
+        ...(s.relink?.project.tracks.filter((t) => s.relink!.missing.includes(t.path)) ?? [])
+      ],
+      referenceIndex: saved.findIndex((t) => t.id === s.referenceId),
+      audioIndex: saved.findIndex((t) => t.id === s.audioId),
+      settings: settings as unknown as Record<string, unknown>,
+      dataset
     },
     skipped
   }
 }
 
-export async function saveProject(): Promise<void> {
-  const s = useStore.getState()
-  if (!window.vcs) {
-    s.showToast('网页版无法保存项目（读不到文件在磁盘上的位置），请使用桌面版')
-    return
+const hasContent = (s: AppState): boolean => s.tracks.some((t) => t.path) || s.dataset !== null
+
+// ---------------------------------------------------------------- apply
+
+let applying = 0
+export const isApplying = (): boolean => applying > 0
+
+/** Replaces the current comparison with a saved project or session. */
+export async function applyProject(opened: { project: ProjectFile; missing: string[]; path: string | null }): Promise<void> {
+  const { project, missing } = opened
+  const st = useStore.getState()
+  applying++
+  try {
+    st.setPlaying(false)
+    closeDataset()
+    for (const t of st.tracks) disposeMedia(t.id)
+    st.stopBlind()
+    useStore.setState({
+      tracks: [],
+      referenceId: null,
+      audioId: null,
+      pair: null,
+      selection: [],
+      maximizedId: null,
+      metrics: null,
+      alignments: {},
+      project: opened.path ? { path: opened.path, name: projectName(opened.path) } : null,
+      relink: missing.length ? { missing, project, path: opened.path } : null,
+      saveStatus: 'idle'
+    })
+    const settings = project.settings as unknown as Partial<Settings>
+    const gone = new Set(missing)
+
+    // Dataset first (it creates the method tracks), then the individual files.
+    const keyToId = new Map<string, string>()
+    const pd = project.dataset
+    if (pd) {
+      const scans = await window.vcs!.scanFolders(pd.methods.map((m) => m.folder))
+      const folders: FolderScan[] = pd.methods.map((m, i) => ({ folder: m.folder, name: m.name, files: scans[i]?.files ?? [] }))
+      const refIndex = Math.max(0, pd.methods.findIndex((m) => m.id === pd.referenceMethodId))
+      const ds = buildDataset(folders, refIndex, pd.methods.map((m) => m.id))
+      for (const m of pd.methods) keyToId.set(`ds-${m.id}`, `ds-${m.id}`)
+      const restore = (map: ProjectDataset['alignments'][string]): Record<string, Alignment> => {
+        const out: Record<string, Alignment> = {}
+        for (const [key, a] of Object.entries(map)) {
+          out[key] = { refId: a.refMethodId, m: a.m as Alignment['m'], manual: a.manual, score: a.score, overlap: null, inliers: null, clip: a.clip as Alignment['clip'] }
+        }
+        return out
+      }
+      const datasetAlignments = Object.fromEntries(Object.entries(pd.alignments ?? {}).map(([k, v]) => [k, restore(v)]))
+      const start = Math.max(0, ds.samples.findIndex((x) => x.key === pd.sampleKey))
+      await openDataset(ds, start, {
+        styles: Object.fromEntries(pd.methods.filter((m) => m.label && m.color).map((m) => [m.id, { label: m.label, color: m.color, visible: m.visible }])),
+        referenceMethodId: pd.activeReferenceMethodId,
+        datasetAlignments
+      })
+    }
+
+    const toLoad = project.tracks.map((t, i) => ({ t, i })).filter(({ t }) => !gone.has(t.path))
+    const existing = useStore.getState().tracks
+    const { tracks, errors } = await loadSources(
+      toLoad.map(({ t }) => ({ name: t.name, path: t.path })),
+      existing
+    )
+    // loadSources drops files that failed; map the survivors back to their saved entries by path.
+    const restored = tracks.map((t) => {
+      const hit = toLoad.find(({ t: p }) => p.path === t.path)
+      if (!hit) return t
+      keyToId.set(`#${hit.i}`, t.id)
+      return { ...t, label: hit.t.label, color: hit.t.color, offset: hit.t.offset, visible: hit.t.visible }
+    })
+    const idOf = (key?: string | null, index?: number): string | null =>
+      key != null ? (keyToId.get(key) ?? null) : index != null && index >= 0 ? (keyToId.get(`#${index}`) ?? null) : null
+
+    const now = useStore.getState()
+    const all = [...now.tracks, ...restored]
+    const alignments: Record<string, Alignment> = {}
+    for (const a of settings.alignments ?? []) {
+      const id = idOf(a.key, a.index)
+      const refId = idOf(a.refKey, a.refIndex)
+      if (id && refId) alignments[id] = { refId, m: a.m, manual: a.manual, score: a.score, overlap: null, inliers: null, clip: a.clip }
+    }
+    useStore.setState({
+      tracks: all,
+      referenceId: pd ? now.referenceId : (idOf(null, project.referenceIndex) ?? all[0]?.id ?? null),
+      audioId: idOf(null, project.audioIndex) ?? now.audioId,
+      mode: settings.mode ?? 'grid',
+      modeBeforePair: settings.mode ?? 'grid',
+      gridCols: settings.gridCols ?? 0,
+      diff: settings.diff ?? now.diff,
+      view: settings.view ?? now.view,
+      sliderPos: settings.sliderPos ?? 0.5,
+      loop: settings.loop ?? true,
+      rate: settings.rate ?? 1,
+      alignments,
+      alignOn: settings.alignOn ?? true
+    })
+    const pair = settings.pairKeys
+      ? [idOf(settings.pairKeys[0]), idOf(settings.pairKeys[1])]
+      : settings.pairIndices
+        ? [idOf(null, settings.pairIndices[0]), idOf(null, settings.pairIndices[1])]
+        : null
+    if (pair?.[0] && pair[1]) useStore.getState().openPair(pair[0], pair[1])
+    useStore.getState().seek(settings.time ?? 0)
+    if (errors.length) useStore.getState().showToast(`部分文件无法打开：\n${errors.join('\n')}`)
+  } finally {
+    applying--
   }
-  if (!s.tracks.length) {
+  useStore.setState({ saveStatus: opened.path ? 'saved' : 'idle' })
+}
+
+const projectName = (path: string): string => (path.split(/[\\/]/).pop() ?? path).replace(/\.vcsproj$/i, '')
+
+// ---------------------------------------------------------------- commands
+
+const needDesktop = (): boolean => {
+  if (window.vcs) return false
+  useStore.getState().showToast('项目需要桌面版（网页版读不到文件在磁盘上的位置）')
+  return true
+}
+
+/** Saves to the open project's file, or asks where (Save As) for a quick compare. */
+export async function saveProject(opts: { as?: boolean; auto?: boolean } = {}): Promise<boolean> {
+  const s = useStore.getState()
+  if (needDesktop()) return false
+  if (!hasContent(s) && !(opts.auto && s.project)) {
     s.showToast('还没有素材，无需保存')
-    return
+    return false
   }
   const { project, skipped } = buildProject(s)
-  const name = `${s.tracks[0].name.replace(/\.[^.]+$/, '')}-对比.vcsproj`
-  const path = await window.vcs.saveProject(project, name)
-  if (!path) return
-  s.showToast(`项目已保存：${path}${skipped.length ? `\n未保存（不在磁盘上）：${skipped.join('、')}` : ''}`)
+  const base = s.project?.name ?? (s.dataset ? s.dataset.methods.map((m) => m.name).slice(0, 3).join('-') : (s.tracks[0]?.name.replace(/\.[^.]+$/, '') ?? '项目'))
+  const target = opts.as ? null : (s.project?.path ?? null)
+  useStore.setState({ saveStatus: 'saving' })
+  let path: string | null
+  try {
+    path = await window.vcs!.saveProject(project, target, `${base}${s.project ? '' : '-对比'}.vcsproj`)
+  } catch (e) {
+    useStore.setState({ saveStatus: 'error' })
+    if (!opts.auto || s.saveStatus !== 'error') s.showToast(`保存失败：${e instanceof Error ? e.message : e}`)
+    return false
+  }
+  if (!path) {
+    useStore.setState({ saveStatus: s.project ? 'dirty' : 'idle' })
+    return false
+  }
+  useStore.setState({ project: { path, name: projectName(path) }, saveStatus: 'saved' })
+  if (!target) {
+    // A quick compare that became a project no longer needs restoring from the start page.
+    if (!s.project) void window.vcs!.clearSession()
+    s.showToast(`项目已保存：${path}\n之后的修改会自动保存${skipped.length ? `\n未保存（不在磁盘上）：${skipped.join('、')}` : ''}`)
+    void refreshRecent()
+  }
+  return true
 }
 
 export async function openProject(): Promise<void> {
-  const s = useStore.getState()
-  if (!window.vcs) {
-    s.showToast('打开项目需要桌面版')
-    return
-  }
-  let opened: Awaited<ReturnType<NonNullable<Window['vcs']>['openProject']>>
+  if (needDesktop()) return
+  let opened: OpenedProject | null
   try {
-    opened = await window.vcs.openProject()
+    opened = await window.vcs!.openProject()
   } catch (e) {
-    s.showToast(`无法打开项目：${e instanceof Error ? e.message : e}`)
+    useStore.getState().showToast(`无法打开项目：${e instanceof Error ? e.message : e}`)
     return
   }
-  if (!opened) return
-  const { project } = opened
-  s.setPlaying(false)
-  for (const t of s.tracks) disposeMedia(t.id)
-  useStore.setState({ tracks: [], referenceId: null, audioId: null, pair: null, selection: [], maximizedId: null, metrics: null, alignments: {} })
-  s.stopBlind()
-  s.showToast(`正在打开项目（${project.tracks.length} 路）…`)
+  if (opened) await openOpened(opened)
+}
 
-  const { tracks, errors } = await loadSources(
-    project.tracks.map((t) => ({ name: t.name, path: t.path })),
-    []
-  )
-  // loadSources drops files that failed; map the survivors back to their saved entries by path.
-  const restored = tracks.map((t) => {
-    const saved = project.tracks.find((p) => p.path === t.path)
-    return saved ? { ...t, label: saved.label, color: saved.color, offset: saved.offset, visible: saved.visible } : t
-  })
-  const idAt = (i: number): string | null => {
-    const path = project.tracks[i]?.path
-    return restored.find((t) => t.path === path)?.id ?? null
+export async function openProjectPath(path: string): Promise<void> {
+  if (needDesktop()) return
+  try {
+    await openOpened(await window.vcs!.readProject(path))
+  } catch (e) {
+    useStore.getState().showToast(`无法打开项目：${e instanceof Error ? e.message : e}`)
+    void refreshRecent()
   }
-  const st = project.settings as unknown as Partial<Settings>
-  useStore.setState({
-    tracks: restored,
-    referenceId: idAt(project.referenceIndex) ?? restored[0]?.id ?? null,
-    audioId: idAt(project.audioIndex),
-    mode: st.mode ?? 'grid',
-    modeBeforePair: st.mode ?? 'grid',
-    gridCols: st.gridCols ?? 0,
-    diff: st.diff ?? useStore.getState().diff,
-    view: st.view ?? useStore.getState().view,
-    sliderPos: st.sliderPos ?? 0.5,
-    loop: st.loop ?? true,
-    rate: st.rate ?? 1
-  })
-  const alignments: Record<string, Alignment> = {}
-  for (const a of st.alignments ?? []) {
-    const id = idAt(a.index)
-    const refId = idAt(a.refIndex)
-    if (id && refId) alignments[id] = { refId, m: a.m, manual: a.manual, score: a.score, overlap: null, inliers: null, clip: a.clip }
+}
+
+async function openOpened(opened: OpenedProject): Promise<void> {
+  await flushAutosave()
+  await applyProject(opened)
+  void refreshRecent()
+  const s = useStore.getState()
+  s.showToast(opened.missing.length ? `已打开项目，${opened.missing.length} 个文件或文件夹找不到` : `已打开项目：${s.project?.name}`)
+}
+
+/** Starts an empty quick compare (closing the project, if any; it's already autosaved). */
+export async function newQuickCompare(): Promise<void> {
+  await flushAutosave()
+  await applyProject({ project: emptyProject(), missing: [], path: null })
+  void refreshRecent()
+}
+
+export async function restoreSession(): Promise<void> {
+  const last = useStore.getState().lastSession
+  if (!last) return
+  useStore.setState({ lastSession: null })
+  await applyProject({ ...last, path: null })
+}
+
+/** Lets the user point at the folder the missing files moved to, then reopens with the new paths. */
+export async function relinkMissing(): Promise<void> {
+  const s = useStore.getState()
+  const r = s.relink
+  if (!r || !window.vcs) return
+  const [folder] = await window.vcs.pickFolders()
+  if (!folder) return
+  const found = await window.vcs.relinkPaths(r.missing, folder)
+  const n = Object.keys(found).length
+  if (!n) {
+    s.showToast('这个文件夹里没有找到缺失的文件')
+    return
   }
-  useStore.setState({ alignments, alignOn: st.alignOn ?? true })
-  const pair = st.pairIndices ? ([idAt(st.pairIndices[0]), idAt(st.pairIndices[1])] as const) : null
-  if (pair?.[0] && pair[1]) useStore.getState().openPair(pair[0], pair[1])
-  useStore.getState().seek(st.time ?? 0)
-  useStore
-    .getState()
-    .showToast(errors.length ? `部分文件无法打开：\n${errors.join('\n')}` : `已打开项目：${opened.path}`)
+  const swap = (p: string): string => found[p] ?? p
+  const project: ProjectFile = {
+    ...r.project,
+    tracks: r.project.tracks.map((t) => ({ ...t, path: swap(t.path), rel: found[t.path] ? undefined : t.rel })),
+    dataset: r.project.dataset && { ...r.project.dataset, methods: r.project.dataset.methods.map((m) => ({ ...m, folder: swap(m.folder) })) }
+  }
+  // Keep the current view state (the user may have changed things since opening).
+  const live = buildProject(useStore.getState()).project
+  await applyProject({ project: { ...project, settings: live.settings }, missing: r.missing.filter((p) => !found[p]), path: r.path })
+  useStore.getState().showToast(`已找到 ${n} 个，${r.missing.length - n ? `还缺 ${r.missing.length - n} 个` : '全部恢复'}`)
+  if (r.path) void saveProject()
+}
+
+const emptyProject = (): ProjectFile => ({
+  app: 'VisualCompareStudio',
+  version: 2,
+  savedAt: new Date().toISOString(),
+  tracks: [],
+  referenceIndex: -1,
+  audioIndex: -1,
+  settings: {}
+})
+
+export async function refreshRecent(): Promise<void> {
+  if (!window.vcs) return
+  const recent = await window.vcs.recentProjects()
+  useStore.setState({ recent })
+}
+
+// ---------------------------------------------------------------- autosave
+
+const AUTOSAVE_MS = 1000
+let timer: ReturnType<typeof setTimeout> | null = null
+let pending: Promise<unknown> = Promise.resolve()
+
+const persisted = (s: AppState): unknown[] => [
+  s.tracks,
+  s.referenceId,
+  s.audioId,
+  s.mode,
+  s.gridCols,
+  s.diff,
+  s.view,
+  s.sliderPos,
+  s.loop,
+  s.rate,
+  s.alignments,
+  s.alignOn,
+  s.pair,
+  s.dataset,
+  s.sampleIndex,
+  s.datasetAlignments
+]
+
+async function autosaveNow(): Promise<void> {
+  timer = null
+  const s = useStore.getState()
+  if (!window.vcs || isApplying() || s.sampleLoading) return
+  if (s.project) {
+    pending = saveProject({ auto: true })
+  } else if (hasContent(s)) {
+    pending = window.vcs.saveSession(buildProject(s).project).catch(() => undefined)
+  }
+  await pending
+}
+
+/** Writes any scheduled autosave right away (before switching projects or quitting). */
+export async function flushAutosave(): Promise<void> {
+  if (timer) {
+    clearTimeout(timer)
+    await autosaveNow()
+  }
+  await pending
+}
+
+/** Watches the store and autosaves the open project (or the quick-compare session). */
+export function startAutosave(): () => void {
+  let prev = persisted(useStore.getState())
+  const unsub = useStore.subscribe((s) => {
+    const next = persisted(s)
+    if (next.every((v, i) => v === prev[i])) return
+    prev = next
+    if (isApplying() || s.sampleLoading) return
+    if (s.project && s.saveStatus !== 'dirty') useStore.setState({ saveStatus: 'dirty' })
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => void autosaveNow(), AUTOSAVE_MS)
+  })
+  const onUnload = (): void => void flushAutosave()
+  window.addEventListener('beforeunload', onUnload)
+  return () => {
+    unsub()
+    window.removeEventListener('beforeunload', onUnload)
+  }
+}
+
+/** Startup: recent projects, last session, and a project the OS asked us to open. */
+export async function initProjects(): Promise<() => void> {
+  const vcs = window.vcs
+  if (!vcs) return () => undefined
+  void refreshRecent()
+  const stop = startAutosave()
+  const off = vcs.onOpenRequest((path) => void openProjectPath(path))
+  const pendingPath = await vcs.takePendingOpen()
+  if (pendingPath) await openProjectPath(pendingPath)
+  else {
+    const last = await vcs.loadSession()
+    if (last && (last.project.tracks.length || last.project.dataset) && !hasContent(useStore.getState())) useStore.setState({ lastSession: last })
+  }
+  return () => {
+    stop()
+    off()
+  }
 }

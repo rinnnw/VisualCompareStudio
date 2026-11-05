@@ -9,6 +9,7 @@ import { IconButton } from './ui'
 import { importClipboard } from '../core/importing'
 import type { TrackMeta } from '../core/types'
 import { showSample } from '../core/datasetRuntime'
+import { relinkMissing } from '../core/project'
 import type { Dataset } from '../core/dataset'
 
 const formatBytes = (b: number): string =>
@@ -176,6 +177,18 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
           <span>同时播放 {activeVideos} 路视频可能卡顿{window.vcs ? '，建议开启代理播放' : '，可先隐藏部分轨道'}。</span>
         </div>
       )}
+      {s.relink && (
+        <div className="notice warn" data-testid="relink-notice">
+          <Icon name="warn" size={15} />
+          <span data-tip={s.relink.missing.join('\n')}>
+            {s.relink.missing.length} 个文件或文件夹找不到（可能被移动了）
+          </span>
+          <button className="btn btn-label sm" onClick={() => void relinkMissing()} data-tip="选择它们现在所在的文件夹，按名称自动找回" data-testid="relink">
+            查找…
+          </button>
+          <IconButton icon="close" tip="忽略" className="xs" onClick={() => useStore.setState({ relink: null })} />
+        </div>
+      )}
       {blindHidden && (
         <div className="notice accent">
           <Icon name="blind" size={15} />
@@ -239,7 +252,13 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
                 </div>
                 {!blindHidden && t.methodId && (
                   <div className="track-file" title={t.fileName ?? ''}>
-                    {t.missing ? (t.fileName ? `无法打开 ${t.fileName}` : '这个样本没有对应文件') : t.fileName}
+                    {t.missing
+                      ? s.relink && ds?.methods.some((m) => m.id === t.methodId && s.relink!.missing.includes(m.folder))
+                        ? '文件夹找不到'
+                        : t.fileName
+                          ? `无法打开 ${t.fileName}`
+                          : '这个样本没有对应文件'
+                      : t.fileName}
                   </div>
                 )}
                 {!blindHidden && !t.missing && (
