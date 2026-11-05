@@ -7,6 +7,12 @@ to download the official weights. Outputs:
                                              inputs a, b: float32 [1, 3, H, W] in [-1, 1]
   src/renderer/src/core/iqa/niqe_params.json pristine MVG model used by NIQE (pyiqa "original")
   tests/fixtures/iqa/reference.json          NIQE (pyiqa) and LPIPS (lpips package) on the fixtures
+  tests/fixtures/iqa/gray/*.png              pyiqa's rounded YIQ luma of each fixture (NIQE input)
+  tests/fixtures/iqa/niqe_debug.json         NIQE intermediates per fixture: score on the gray
+                                             image, per-feature means, block counts
+
+An existing ONNX model is kept (set REEXPORT=1 to export it again) so reruns don't churn the
+10 MB file; it is still checked against PyTorch every run.
 
 The ONNX model is checked against the PyTorch model before anything is written.
 """
@@ -55,16 +61,17 @@ def main() -> None:
     net = lpips.LPIPS(net='alex', version='0.1', verbose=False).eval()
     wrapper = LpipsOnnx(net).eval()
     dummy = torch.rand(1, 3, 128, 160) * 2 - 1
-    torch.onnx.export(
-        wrapper,
-        (dummy, dummy.flip(-1)),
-        MODEL,
-        input_names=['a', 'b'],
-        output_names=['distance'],
-        dynamic_axes={'a': {2: 'h', 3: 'w'}, 'b': {2: 'h', 3: 'w'}},
-        opset_version=17,
-        dynamo=False,
-    )
+    if os.environ.get('REEXPORT') == '1' or not os.path.exists(MODEL):
+      torch.onnx.export(
+          wrapper,
+          (dummy, dummy.flip(-1)),
+          MODEL,
+          input_names=['a', 'b'],
+          output_names=['distance'],
+          dynamic_axes={'a': {2: 'h', 3: 'w'}, 'b': {2: 'h', 3: 'w'}},
+          opset_version=17,
+          dynamo=False,
+      )
     sess = ort.InferenceSession(MODEL, providers=['CPUExecutionProvider'])
 
     # ---- NIQE parameters ----------------------------------------------------------------------
@@ -112,6 +119,43 @@ def main() -> None:
         worst = max(worst, abs(torch_val - onnx_val))
         ref['lpips'][f'{ref_name}|{name}'] = torch_val
     ref['lpips_onnx_max_abs_error'] = worst
+
+    # ---- NIQE intermediates (to validate ports step by step) ---------------------------------
+    from pyiqa.archs.func_util import diff_round, normalize_img_with_gauss
+    from pyiqa.archs.niqe_arch import compute_feature, niqe as niqe_fn
+    from pyiqa.matlab_utils import blockproc, imresize, nanmean
+    from pyiqa.utils.color_util import to_y_channel
+
+    gray_dir = os.path.join(FIXTURES, 'gray')
+    os.makedirs(gray_dir, exist_ok=True)
+    mu_p = niqe_net.mu_pris_param.double().unsqueeze(0)
+    cov_p = niqe_net.cov_pris_param.double().unsqueeze(0)
+    debug = {}
+    for path in files:
+        name = os.path.basename(path)
+        gray = diff_round(to_y_channel(load_rgb(path), 255, 'yiq')).double()
+        Image.fromarray(gray[0, 0].numpy().astype(np.uint8)).save(os.path.join(gray_dir, name))
+        img = gray
+        h, w = img.shape[-2:]
+        img = img[..., : (h // 96) * 96, : (w // 96) * 96]
+        dist = []
+        for scale in (1, 2):
+            dist.append(blockproc(normalize_img_with_gauss(img, padding='replicate'), [96 // scale, 96 // scale], fun=compute_feature))
+            if scale == 1:
+                img = imresize(img / 255.0, scale=0.5, antialiasing=True) * 255.0
+                half = img
+        dist = torch.cat(dist, -1)
+        debug[name] = {
+            'niqe_from_gray': float(niqe_fn(gray, mu_p, cov_p).item()),
+            'blocks': int(dist.shape[1]),
+            'nan_rows': int(torch.isnan(dist).any(dim=2).sum().item()),
+            'mu': [float(v) for v in nanmean(dist, dim=1)[0]],
+            'first_block': [float(v) for v in dist[0, 0]],
+            'half_sum': float(half.sum().item()),
+            'half_first': [float(v) for v in half[0, 0, 0, :8]],
+        }
+    with open(os.path.join(FIXTURES, 'niqe_debug.json'), 'w') as f:
+        json.dump(debug, f, indent=1)
     if worst > 1e-4:
         sys.exit(f'ONNX export does not match PyTorch (max abs error {worst})')
 
