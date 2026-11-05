@@ -6,26 +6,26 @@
     "onnxruntime": "1.31.1"
   },
   "niqe": {
-    "bars_blur.png": 7.0987913478813995,
-    "bars_jpeg.png": 18.545316930112183,
-    "bars_noise.png": 10.894032938495892,
-    "bars_ref.png": 8.770375438941764,
-    "bars_x4.png": 12.099914251978586,
-    "frac_blur.png": 12.72039783520623,
-    "frac_jpeg.png": 11.032674212365773,
-    "frac_noise.png": 10.305562024936764,
-    "frac_ref.png": 15.408499075186063,
-    "frac_x4.png": 12.52400114918849
+    "bars_blur.png": 7.077924243153277,
+    "bars_jpeg.png": 18.545316930110697,
+    "bars_noise.png": 10.89460305227787,
+    "bars_ref.png": 8.757715104000049,
+    "bars_x4.png": 12.099814174115505,
+    "frac_blur.png": 12.717497827056102,
+    "frac_jpeg.png": 11.032674212364126,
+    "frac_noise.png": 10.305855883782998,
+    "frac_ref.png": 15.4182229571598,
+    "frac_x4.png": 12.529626970759464
   },
   "lpips": {
-    "bars_ref.png|bars_blur.png": 0.0795363187789917,
-    "bars_ref.png|bars_jpeg.png": 0.015590316615998745,
-    "bars_ref.png|bars_noise.png": 0.03917044401168823,
-    "bars_ref.png|bars_x4.png": 0.1378694474697113,
-    "frac_ref.png|frac_blur.png": 0.09798961877822876,
-    "frac_ref.png|frac_jpeg.png": 0.04568812996149063,
-    "frac_ref.png|frac_noise.png": 0.2547554075717926,
-    "frac_ref.png|frac_x4.png": 0.15797381103038788
+    "bars_ref.png|bars_blur.png": 0.07953636348247528,
+    "bars_ref.png|bars_jpeg.png": 0.015590321272611618,
+    "bars_ref.png|bars_noise.png": 0.03917046636343002,
+    "bars_ref.png|bars_x4.png": 0.1378694772720337,
+    "frac_ref.png|frac_blur.png": 0.09798962622880936,
+    "frac_ref.png|frac_jpeg.png": 0.045688144862651825,
+    "frac_ref.png|frac_noise.png": 0.25475549697875977,
+    "frac_ref.png|frac_x4.png": 0.15797384083271027
   },
-  "lpips_onnx_max_abs_error": 5.960464477539063e-08
+  "lpips_onnx_max_abs_error": 2.9802322387695312e-08
 }
