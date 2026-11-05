@@ -152,4 +152,6 @@ export interface VcsApi {
   exportFinish: (exportId: string) => Promise<{ path: string }>
   exportCancel: (exportId: string) => Promise<void>
   showItemInFolder: (path: string) => void
+  /** LPIPS ONNX model and the onnxruntime wasm binary (shipped with the app). */
+  iqaAssets: () => Promise<{ model: ArrayBuffer; wasm: ArrayBuffer }>
 }

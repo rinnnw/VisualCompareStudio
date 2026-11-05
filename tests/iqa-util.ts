@@ -1,0 +1,16 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { PNG } from 'pngjs'
+
+export const IQA_DIR = join(__dirname, 'fixtures/iqa')
+
+/** Decodes a fixture PNG to 8-bit RGBA. */
+export function loadPng(name: string): { data: Uint8Array; width: number; height: number } {
+  const png = PNG.sync.read(readFileSync(join(IQA_DIR, name)))
+  return { data: new Uint8Array(png.data.buffer, png.data.byteOffset, png.data.length), width: png.width, height: png.height }
+}
+
+export const reference = JSON.parse(readFileSync(join(IQA_DIR, 'reference.json'), 'utf8')) as {
+  niqe: Record<string, number>
+  lpips: Record<string, number>
+}
