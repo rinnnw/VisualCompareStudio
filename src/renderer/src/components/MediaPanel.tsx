@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useStaticState } from '../store'
-import { activeTracks, MAX_TRACKS, SMOOTH_VIDEO_LIMIT, effectiveReference } from '../core/modes'
+import { activeTracks, displayOrder, MAX_TRACKS, SMOOTH_VIDEO_LIMIT, effectiveReference } from '../core/modes'
+import { disableProxies, enableProxies, PROXY_SUGGEST_AT } from '../core/proxy'
 import { disposeMedia } from '../core/media'
 import { formatDuration } from '../core/time'
 import { Icon } from './Icon'
@@ -9,7 +10,7 @@ import type { TrackMeta } from '../core/types'
 const formatBytes = (b: number): string =>
   b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`
 
-const PLAN_LABEL: Record<string, string> = { remux: '已重新封装', transcode: '已转码' }
+const PLAN_LABEL: Record<string, string> = { remux: '重封装', transcode: '已转码' }
 
 /** Small badges describing how faithfully the track is shown. */
 function TrackTags({ t }: { t: TrackMeta }): React.JSX.Element | null {
@@ -53,6 +54,11 @@ export function MediaPanel({ onImport }: { onImport: () => void }): React.JSX.El
   const [overIndex, setOverIndex] = useState<number | null>(null)
   const ref = effectiveReference(s)
   const activeVideos = activeTracks(s.tracks).filter((t) => t.kind === 'video').length
+  const blindHidden = s.blind.on && !s.blind.revealed
+  // During a blind test list tracks in the shuffled display order so the panel can't give it away.
+  const list = blindHidden ? [...displayOrder(s), ...s.tracks.filter((t) => !t.visible)] : s.tracks
+  const pos = new Map(displayOrder(s).map((t, i) => [t.id, i + 1]))
+  const [proxyBusy, setProxyBusy] = useState(false)
 
   const remove = (id: string): void => {
     s.removeTrack(id)
@@ -74,16 +80,35 @@ export function MediaPanel({ onImport }: { onImport: () => void }): React.JSX.El
         <span>拖入或点击导入（可多选）</span>
       </button>
 
-      {activeVideos > SMOOTH_VIDEO_LIMIT && (
-        <div className="warn">同时播放 {activeVideos} 路视频可能卡顿。可先隐藏部分轨道（P2 将提供低分辨率代理）。</div>
+      {window.vcs && (activeVideos >= PROXY_SUGGEST_AT || s.useProxies) && (
+        <div className="proxy-toggle">
+          <Icon name="bolt" size={14} />
+          <span>{s.useProxies ? '代理播放中（540p），暂停时仍显示原片' : `${activeVideos} 路视频同时播放，可用低分辨率代理`}</span>
+          <button
+            disabled={proxyBusy}
+            onClick={async () => {
+              if (s.useProxies) return disableProxies()
+              setProxyBusy(true)
+              await enableProxies()
+              setProxyBusy(false)
+            }}
+            data-testid="proxy-toggle"
+          >
+            {proxyBusy ? '生成中…' : s.useProxies ? '关闭' : '开启'}
+          </button>
+        </div>
       )}
+      {activeVideos > SMOOTH_VIDEO_LIMIT && !s.useProxies && (
+        <div className="warn">同时播放 {activeVideos} 路视频可能卡顿{window.vcs ? '，建议开启代理播放' : '，可先隐藏部分轨道'}。</div>
+      )}
+      {blindHidden && <div className="warn">盲测中：顺序已打乱，文件名已隐藏。评估完成后点「揭晓」。</div>}
 
       <ol className="tracks">
-        {s.tracks.map((t, i) => (
+        {list.map((t, i) => (
           <li
             key={t.id}
             className={`track${t.visible ? '' : ' hidden'}${overIndex === i && dragId ? ' drop-target' : ''}`}
-            draggable
+            draggable={!blindHidden}
             onDragStart={(e) => {
               setDragId(t.id)
               e.dataTransfer.effectAllowed = 'move'
@@ -112,38 +137,42 @@ export function MediaPanel({ onImport }: { onImport: () => void }): React.JSX.El
             <span className="grip">
               <Icon name="drag" size={14} />
             </span>
-            <div className="thumb" style={{ borderColor: t.color }}>
-              {t.thumbnail && <img src={t.thumbnail} alt="" />}
-              <span className="badge" style={{ background: t.color }}>
-                {t.label}
+            <div className="thumb" style={{ borderColor: blindHidden ? '#9a9aa4' : t.color }}>
+              {t.thumbnail && !blindHidden && <img src={t.thumbnail} alt="" />}
+              <span className="badge" style={{ background: blindHidden ? '#9a9aa4' : t.color }}>
+                {blindHidden ? `#${pos.get(t.id) ?? '-'}` : s.blind.on ? `#${pos.get(t.id) ?? '-'} ${t.label}` : t.label}
               </span>
             </div>
             <div className="track-info">
-              <div className="track-name" title={t.name}>
-                {t.name}
+              <div className="track-name" title={blindHidden ? '' : t.name}>
+                {blindHidden ? '（已隐藏）' : t.name}
               </div>
-              <div className="track-meta">
-                {t.kind === 'video' ? '视频' : '图片'} · {t.width}×{t.height}
-                {t.kind === 'video' && (
-                  <>
-                    {' '}
-                    · {formatDuration(t.duration)} · {t.fpsSource === 'container' ? '' : '~'}
-                    {t.fps}fps
-                  </>
-                )}
-                {' '}· {formatBytes(t.sizeBytes)}
-              </div>
-              <TrackTags t={t} />
+              {!blindHidden && (
+                <div className="track-meta">
+                  {t.kind === 'video' ? '视频' : '图片'} · {t.width}×{t.height}
+                  {t.kind === 'video' && (
+                    <>
+                      {' '}
+                      · {formatDuration(t.duration)} · {t.fpsSource === 'container' ? '' : '~'}
+                      {t.fps}fps
+                    </>
+                  )}
+                  {' '}· {formatBytes(t.sizeBytes)}
+                </div>
+              )}
             </div>
+            {!blindHidden && <TrackTags t={t} />}
             <div className="track-actions">
-              <button
-                className={ref === t.id ? 'on star' : 'star'}
-                title={ref === t.id ? '参考轨道（差异模式以它为基准）' : '设为参考'}
-                onClick={() => s.setReference(t.id)}
-              >
-                <Icon name="star" size={14} />
-              </button>
-              {t.kind === 'video' && (
+              {!blindHidden && (
+                <button
+                  className={ref === t.id ? 'on star' : 'star'}
+                  title={ref === t.id ? '参考轨道（差异模式以它为基准）' : '设为参考'}
+                  onClick={() => s.setReference(t.id)}
+                >
+                  <Icon name="star" size={14} />
+                </button>
+              )}
+              {t.kind === 'video' && !blindHidden && (
                 <button
                   className={s.audioId === t.id ? 'on' : ''}
                   title={s.audioId === t.id ? '正在播放这一路的声音' : '播放这一路的声音'}
@@ -176,6 +205,10 @@ export function MediaPanel({ onImport }: { onImport: () => void }): React.JSX.El
           <dt>双击</dt><dd>放大单格 / 返回</dd>
           <dt>Ctrl/⌘ + 点两格</dt><dd>这两路进入滑块</dd>
           <dt>Esc</dt><dd>返回</dd>
+          <dt>I · B</dt><dd>指标面板 · 盲测 / 揭晓 / 结束</dd>
+          <dt>Ctrl/⌘ + S</dt><dd>保存项目</dd>
+          <dt>Ctrl/⌘ + Shift + O</dt><dd>打开项目</dd>
+          <dt>Ctrl/⌘ + E</dt><dd>导出</dd>
         </dl>
       </details>
     </aside>

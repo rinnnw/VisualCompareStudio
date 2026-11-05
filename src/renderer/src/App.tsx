@@ -8,7 +8,10 @@ import { Toolbar } from './components/Toolbar'
 import { MediaPanel } from './components/MediaPanel'
 import { Viewer } from './components/Viewer'
 import { Transport } from './components/Transport'
+import { Timeline } from './components/Timeline'
 import { Jobs, Toast } from './components/Toast'
+import { ExportDialog } from './components/ExportDialog'
+import { openProject, saveProject } from './core/project'
 
 const isTyping = (el: EventTarget | null): boolean =>
   el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') &&
@@ -18,6 +21,7 @@ export function App(): React.JSX.Element {
   const fileInput = useRef<HTMLInputElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const dragDepth = useRef(0)
 
   const importFiles = useCallback(async (files: File[]) => {
@@ -55,10 +59,13 @@ export function App(): React.JSX.Element {
       const key = e.key
       const mod = e.ctrlKey || e.metaKey
       if (mod) {
-        if (key.toLowerCase() === 'o') {
-          e.preventDefault()
-          openPicker()
-        }
+        const k = key.toLowerCase()
+        if (k === 'o' && e.shiftKey) void openProject()
+        else if (k === 'o') openPicker()
+        else if (k === 's') void saveProject()
+        else if (k === 'e' && s.tracks.length) setExportOpen(true)
+        else return
+        e.preventDefault()
         return
       }
       const handled = ((): boolean => {
@@ -112,6 +119,16 @@ export function App(): React.JSX.Element {
           case 'm':
           case 'M':
             s.toggleMute()
+            return true
+          case 'i':
+          case 'I':
+            s.setMetricsOpen(!s.metricsOpen)
+            return true
+          case 'b':
+          case 'B':
+            if (!s.blind.on) s.startBlind()
+            else if (!s.blind.revealed) s.revealBlind()
+            else s.stopBlind()
             return true
           case '0':
             s.resetView()
@@ -171,11 +188,12 @@ export function App(): React.JSX.Element {
         void importFiles(Array.from(e.dataTransfer.files))
       }}
     >
-      <Toolbar onImport={openPicker} stageSize={stageSize} />
+      <Toolbar onImport={openPicker} onExport={() => setExportOpen(true)} stageSize={stageSize} />
       <div className="body">
         <MediaPanel onImport={openPicker} />
         <main className="main" ref={stageRef}>
           <Viewer onImport={openPicker} />
+          <Timeline />
           <Transport />
         </main>
       </div>
@@ -192,6 +210,7 @@ export function App(): React.JSX.Element {
         }}
       />
       {dragging && <div className="drop-overlay">松开以导入</div>}
+      {exportOpen && <ExportDialog onClose={() => setExportOpen(false)} stageSize={stageSize} />}
       <Jobs />
       <Toast />
     </div>

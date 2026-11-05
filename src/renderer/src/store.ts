@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
-import { activeTracks, availableModes, effectiveReference, MAX_TRACKS } from './core/modes'
+import { activeTracks, availableModes, effectiveReference, MAX_TRACKS, shuffled } from './core/modes'
 import type { DiffSettings, TrackMeta, ViewMode, ViewState } from './core/types'
+import type { MetricResult } from './core/metrics'
 import { DEFAULT_VIEW } from './core/view'
 
 export const PLAYBACK_RATES = [0.1, 0.25, 0.5, 1, 1.5, 2, 4]
@@ -37,6 +38,12 @@ export interface AppState {
   exactState: 'exact' | 'pending' | 'none'
   /** Play low-resolution proxies instead of the originals (when they exist). */
   useProxies: boolean
+  /** Blind test: tracks shown in a shuffled order with names hidden until revealed. */
+  blind: { on: boolean; revealed: boolean; order: string[] }
+  metricsOpen: boolean
+  /** Latest metrics per target track (vs the reference), or null while stale. */
+  metrics: { results: Record<string, MetricResult>; referenceId: string; width: number; height: number; frame: number } | null
+  ssimGridOn: boolean
 
   addTracks: (tracks: TrackMeta[]) => void
   removeTrack: (id: string) => void
@@ -67,6 +74,13 @@ export interface AppState {
 
   showToast: (msg: string | null) => void
   setJob: (id: string, progress: number, label: string) => void
+  startBlind: () => void
+  revealBlind: () => void
+  stopBlind: () => void
+  setMetricsOpen: (open: boolean) => void
+  setMetrics: (m: AppState['metrics']) => void
+  setSsimGridOn: (on: boolean) => void
+  setUseProxies: (on: boolean) => void
   setTrackOffset: (id: string, offset: number) => void
   patchTrack: (id: string, patch: Partial<TrackMeta>) => void
 }
@@ -121,6 +135,10 @@ export const useStore = create<AppState>()((set, get) => ({
   jobs: {},
   exactState: 'none',
   useProxies: false,
+  blind: { on: false, revealed: false, order: [] },
+  metricsOpen: false,
+  metrics: null,
+  ssimGridOn: false,
 
   addTracks: (incoming) =>
     set((s) => {
@@ -222,6 +240,18 @@ export const useStore = create<AppState>()((set, get) => ({
       else jobs[id] = { progress, label }
       return { jobs }
     }),
+  startBlind: () =>
+    set((s) => ({
+      blind: { on: true, revealed: false, order: shuffled(activeTracks(s.tracks).map((t) => t.id)) },
+      selection: [],
+      maximizedId: null
+    })),
+  revealBlind: () => set((s) => ({ blind: { ...s.blind, revealed: true } })),
+  stopBlind: () => set({ blind: { on: false, revealed: false, order: [] } }),
+  setMetricsOpen: (metricsOpen) => set({ metricsOpen }),
+  setMetrics: (metrics) => set({ metrics }),
+  setSsimGridOn: (ssimGridOn) => set({ ssimGridOn }),
+  setUseProxies: (useProxies) => set({ useProxies }),
   setTrackOffset: (id, offset) =>
     set((s) => ({ tracks: s.tracks.map((t) => (t.id === id ? { ...t, offset: Math.max(0, offset) } : t)) })),
   patchTrack: (id, patch) => set((s) => ({ tracks: s.tracks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }))
@@ -231,3 +261,6 @@ export const useStore = create<AppState>()((set, get) => ({
 export function useStaticState(): Omit<AppState, 'time'> {
   return useStore(useShallow(({ time: _time, ...rest }) => rest))
 }
+
+/** True while names must stay hidden. */
+export const isBlindHidden = (s: Pick<AppState, 'blind'>): boolean => s.blind.on && !s.blind.revealed

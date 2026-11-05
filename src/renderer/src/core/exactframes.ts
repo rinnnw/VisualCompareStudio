@@ -15,8 +15,17 @@ interface Shown {
 export class ExactFrameManager {
   private shown = new Map<string, Shown>()
   private wanted = new Map<string, number>()
+  private listeners = new Set<() => void>()
 
-  constructor(private onChange: () => void) {}
+  /** Subscribes to "a new exact frame is ready"; returns the unsubscribe function. */
+  subscribe(cb: () => void): () => void {
+    this.listeners.add(cb)
+    return () => this.listeners.delete(cb)
+  }
+
+  private onChange(): void {
+    for (const cb of this.listeners) cb()
+  }
 
   update(s: AppState): void {
     if (s.playing) {
@@ -72,3 +81,6 @@ export class ExactFrameManager {
     this.wanted.clear()
   }
 }
+
+/** Shared instance: the viewer displays its frames, metrics and export read them. */
+export const exactFrames = new ExactFrameManager()

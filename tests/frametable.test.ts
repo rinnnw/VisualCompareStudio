@@ -49,6 +49,12 @@ describe('fps from millisecond timestamps', () => {
     const samples = cts.map((c, i) => ({ cts: c, dts: c, duration: (cts[i + 1] ?? c + 33) - c, is_sync: i === 0, offset: 0, size: 1 }))
     expect(buildFrameTable(samples, 1000).fps).toBe(30)
   })
+  it('maps N/fps to frame N despite rounded starts', () => {
+    const cts = Array.from({ length: 60 }, (_, i) => Math.round((i * 1000) / 30))
+    const samples = cts.map((c, i) => ({ cts: c, dts: c, duration: (cts[i + 1] ?? c + 33) - c, is_sync: i === 0, offset: 0, size: 1 }))
+    const t = buildFrameTable(samples, 1000)
+    for (let n = 0; n < 60; n++) expect(frameIndexAt(t, n / 30)).toBe(n)
+  })
 })
 
 describe('frameIndexAt', () => {

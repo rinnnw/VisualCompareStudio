@@ -11,7 +11,7 @@ interface Session {
   done: Promise<void>
 }
 
-/** Arguments for encoding raw RGBA frames (bottom-up, as read back from WebGL) to H.264 MP4. */
+/** Arguments for encoding raw top-down RGBA frames to H.264 MP4. */
 export function exportArgs(opts: ExportStartOptions, out: string): string[] {
   const args = [
     '-hide_banner', '-nostats', '-y',
@@ -23,8 +23,8 @@ export function exportArgs(opts: ExportStartOptions, out: string): string[] {
   args.push(
     '-map', '0:v:0',
     ...(opts.audio ? ['-map', '1:a:0?', '-c:a', 'aac', '-b:a', '192k', '-shortest'] : []),
-    // WebGL read-back is bottom-up; convert RGB → YUV with the BT.709 matrix and tag it so players agree.
-    '-vf', 'vflip,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+    // Convert RGB → YUV with the BT.709 matrix and tag it so players agree.
+    '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '14', '-profile:v', 'high',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
     '-movflags', '+faststart',

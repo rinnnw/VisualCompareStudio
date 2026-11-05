@@ -5,6 +5,7 @@ import {
   effectiveReference,
   nextLabel,
   resolveMode,
+  shuffled,
   sliderTracks,
   type ModeInputs
 } from '../src/renderer/src/core/modes'
@@ -103,5 +104,20 @@ describe('buildCells', () => {
 describe('nextLabel', () => {
   it('reuses freed letters', () => {
     expect(nextLabel([track('a'), track('c')]).label).toBe('B')
+  })
+})
+
+describe('blind test order', () => {
+  it('shows active tracks in the shuffled order', () => {
+    const tracks = [makeTrack('a'), makeTrack('b'), makeTrack('c')]
+    const cells = buildCells(state({ tracks, blind: { on: true, order: ['c', 'a', 'b'] } }), 1600, 900)
+    expect(cells.map((c) => c.trackIds[0])).toEqual(['c', 'a', 'b'])
+  })
+
+  it('always changes the order', () => {
+    const items = ['a', 'b', 'c', 'd']
+    for (let i = 0; i < 50; i++) expect(shuffled(items)).not.toEqual(items)
+    expect(shuffled(['a', 'b'], () => 0.99)).toEqual(['b', 'a'])
+    expect(new Set(shuffled(items))).toEqual(new Set(items))
   })
 })

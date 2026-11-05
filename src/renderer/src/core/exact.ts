@@ -102,6 +102,11 @@ export class ExactDecoder {
     return this.table.frames.length
   }
 
+  /** Opens an independent sequential reader (for export) starting at frame `startFrame`. */
+  sequential(startFrame: number): SequentialDecoder {
+    return new SequentialDecoder(this.src, this.samples, this.table, this.config, this.timescale, startFrame)
+  }
+
   indexAt(t: number): number {
     return frameIndexAt(this.table, t)
   }
@@ -254,4 +259,133 @@ function descriptionOf(trak: ReturnType<ReturnType<typeof createFile>['getTrackB
     }
   }
   return undefined
+}
+
+/**
+ * Streams frames in presentation order for export: one continuous decode instead of a
+ * keyframe-restart per frame. Request non-decreasing indices with frameAt(); frames before the
+ * requested one are released as it goes.
+ */
+export class SequentialDecoder {
+  private dec: VideoDecoder
+  private next: number
+  private out = new Map<number, VideoFrame>()
+  private flushed = false
+  private error: unknown = null
+  private wake: (() => void) | null = null
+  private floor: number
+  private buf: { lo: number; hi: number; data: Uint8Array } | null = null
+  private decodeToPresentation: Int32Array
+  private byTimestamp = new Map<number, number>()
+
+  constructor(
+    private src: ByteSource,
+    private samples: SampleLike[],
+    private table: FrameTable,
+    config: VideoDecoderConfig,
+    private timescale: number,
+    startFrame: number
+  ) {
+    this.decodeToPresentation = new Int32Array(samples.length)
+    table.frames.forEach((f, p) => {
+      this.decodeToPresentation[f.decodeIndex] = p
+      this.byTimestamp.set(f.timestampUs, p)
+    })
+    const k0 = Math.max(0, Math.min(startFrame, table.frames.length - 1))
+    let start = table.frames[k0].decodeIndex
+    while (start > 0 && !samples[start].is_sync) start--
+    this.next = start
+    this.floor = k0
+    this.dec = new VideoDecoder({
+      output: (f) => {
+        const k = this.byTimestamp.get(f.timestamp)
+        if (k === undefined || k < this.floor || this.out.has(k)) f.close()
+        else this.out.set(k, f)
+        this.wake?.()
+      },
+      error: (e) => {
+        this.error = e
+        this.wake?.()
+      }
+    })
+    this.dec.configure(config)
+  }
+
+  private waitForOutput(): Promise<void> {
+    return new Promise((r) => {
+      const t = setTimeout(() => done(), 50)
+      const done = (): void => {
+        clearTimeout(t)
+        this.wake = null
+        r()
+      }
+      this.wake = done
+    })
+  }
+
+  private async sampleData(i: number): Promise<Uint8Array> {
+    const s = this.samples[i]
+    if (!this.buf || s.offset < this.buf.lo || s.offset + s.size > this.buf.hi) {
+      // Read ahead: one request covering the next ~48 samples.
+      let hi = s.offset + s.size
+      for (let j = i; j < Math.min(this.samples.length, i + 48); j++) {
+        const sj = this.samples[j]
+        if (sj.offset < s.offset || sj.offset + sj.size - s.offset > 32 << 20) break
+        hi = Math.max(hi, sj.offset + sj.size)
+      }
+      this.buf = { lo: s.offset, hi, data: new Uint8Array(await this.src.read(s.offset, hi)) }
+    }
+    return this.buf.data.subarray(s.offset - this.buf.lo, s.offset - this.buf.lo + s.size)
+  }
+
+  /** Exact frame `k` (a clone the caller must close). */
+  async frameAt(k: number): Promise<VideoFrame> {
+    k = Math.max(0, Math.min(k, this.table.frames.length - 1))
+    for (;;) {
+      if (this.error) throw this.error
+      const hit = this.out.get(k)
+      if (hit) {
+        for (const [i, f] of this.out) if (i < k) (f.close(), this.out.delete(i))
+        this.floor = k
+        return hit.clone()
+      }
+      if (this.out.size > 24 || this.dec.decodeQueueSize > 8) {
+        await this.waitForOutput()
+        continue
+      }
+      if (this.next < this.samples.length) {
+        const i = this.next++
+        const s = this.samples[i]
+        const p = this.table.frames[this.decodeToPresentation[i]]
+        this.dec.decode(
+          new EncodedVideoChunk({
+            type: s.is_sync ? 'key' : 'delta',
+            timestamp: p.timestampUs,
+            duration: Math.round((s.duration / this.timescale) * 1e6),
+            data: await this.sampleData(i)
+          })
+        )
+        continue
+      }
+      if (!this.flushed) {
+        this.flushed = true
+        await this.dec.flush()
+        continue
+      }
+      // Frame never produced (corrupt stream): fall back to the closest earlier one.
+      const earlier = [...this.out.keys()].filter((i) => i <= k).sort((a, b) => b - a)[0]
+      if (earlier !== undefined) return this.out.get(earlier)!.clone()
+      throw new Error(`frame ${k} unavailable`)
+    }
+  }
+
+  close(): void {
+    for (const f of this.out.values()) f.close()
+    this.out.clear()
+    try {
+      this.dec.close()
+    } catch {
+      // already closed
+    }
+  }
 }

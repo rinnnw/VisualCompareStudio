@@ -66,7 +66,9 @@ export function frameIndexAt(table: FrameTable, t: number): number {
   if (f.length === 0) return 0
   let lo = 0
   let hi = f.length - 1
-  const target = t + 1e-6
+  // Containers with a millisecond timebase (WebM, and MP4s remuxed from it) round frame starts to
+  // ±0.5 ms; a slightly larger tolerance keeps "frame N of a 30 fps clip" at exactly N/30.
+  const target = t + 6e-4
   if (target < f[0].time) return 0
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1

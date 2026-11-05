@@ -3,12 +3,14 @@ import { useStore } from '../store'
 import { GLRenderer } from '../gl/renderer'
 import { PlaybackEngine, playbackElement } from '../core/playback'
 import { mediaRegistry, proxyRegistry } from '../core/media'
-import { ExactFrameManager } from '../core/exactframes'
+import { exactFrames as exact } from '../core/exactframes'
 import type { TexSource } from '../gl/renderer'
 import { buildScene, cellAt, type SceneCell } from '../core/scene'
-import { activeTracks, resolveMode, effectiveReference } from '../core/modes'
+import { activeTracks, displayOrder, resolveMode, effectiveReference } from '../core/modes'
+import type { MetricResult } from '../core/metrics'
 import { panBy, zoomAt } from '../core/view'
 import { DiffPanel } from './DiffPanel'
+import { MetricsPanel } from './MetricsPanel'
 import { EmptyState } from './EmptyState'
 import type { TrackMeta } from '../core/types'
 
@@ -36,11 +38,13 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
   const view = useStore((s) => s.view)
   const selection = useStore((s) => s.selection)
   const sliderPos = useStore((s) => s.sliderPos)
+  const blind = useStore((s) => s.blind)
 
-  const sceneInputs = { tracks, mode, referenceId, pair, maximizedId, gridCols, view }
+  const sceneInputs = { tracks, mode, referenceId, pair, maximizedId, gridCols, view, blind }
   const cells = useMemo(
     () => buildScene(sceneInputs, size.w, size.h),
-    [tracks, mode, referenceId, pair, maximizedId, gridCols, view, size.w, size.h]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tracks, mode, referenceId, pair, maximizedId, gridCols, view, blind, size.w, size.h]
   )
   const byId = useMemo(() => new Map(tracks.map((t) => [t.id, t])), [tracks])
   const resolved = resolveMode(sceneInputs)
@@ -69,7 +73,7 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
     }
     const engine = new PlaybackEngine()
     let needsRender = true
-    const exact = new ExactFrameManager(() => (needsRender = true))
+    const unsubExact = exact.subscribe(() => (needsRender = true))
     let raf = 0
     const unsub = useStore.subscribe(() => (needsRender = true))
 
@@ -130,6 +134,7 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
     return () => {
       cancelAnimationFrame(raf)
       unsub()
+      unsubExact()
       watched.clear()
       exact.clear()
       renderer?.dispose()
@@ -227,6 +232,12 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
   }
 
   const hasTracks = activeTracks(tracks).length > 0
+  const metrics = useStore((s) => s.metrics)
+  const ssimGridOn = useStore((s) => s.ssimGridOn && s.metricsOpen)
+  const ssimGrid = ssimGridOn && metrics && metrics.referenceId === ref ? metrics.results : null
+  const blindInfo: BlindInfo | null = blind.on
+    ? { hidden: !blind.revealed, pos: new Map(displayOrder(sceneInputs).map((t, i) => [t.id, i + 1])) }
+    : null
 
   return (
     <div className="viewer">
@@ -247,28 +258,78 @@ export function Viewer({ onImport }: { onImport: () => void }): React.JSX.Elemen
             cell={cell}
             byId={byId}
             selected={cell.kind === 'single' && selection.includes(cell.trackIds[0])}
-            refId={cells.length > 1 ? ref : null}
+            refId={cells.length > 1 || resolved === 'difference' ? ref : null}
             sliderPos={sliderPos}
             maximized={maximizedId !== null}
+            blind={blindInfo}
+            grid={ssimGrid}
           />
         ))}
         {!hasTracks && <EmptyState onImport={onImport} hasHidden={tracks.length > 0} />}
         {glError && <div className="viewer-error">无法初始化 WebGL2：{glError}</div>}
       </div>
       {resolved === 'difference' && hasTracks && <DiffPanel />}
+      <MetricsPanel />
     </div>
   )
 }
 
-function Chip({ t, suffix }: { t: TrackMeta; suffix?: string }): React.JSX.Element {
+interface BlindInfo {
+  /** Names hidden (not yet revealed). */
+  hidden: boolean
+  /** 1-based display position of each track. */
+  pos: Map<string, number>
+}
+
+function Badge({ t, blind }: { t: TrackMeta; blind: BlindInfo | null }): React.JSX.Element {
+  if (blind?.hidden)
+    return (
+      <span className="badge" style={{ background: '#9a9aa4' }}>
+        #{blind.pos.get(t.id)}
+      </span>
+    )
+  return (
+    <span className="badge" style={{ background: t.color }}>
+      {blind ? `#${blind.pos.get(t.id)} ${t.label}` : t.label}
+    </span>
+  )
+}
+
+function Chip({ t, suffix, blind }: { t: TrackMeta; suffix?: string; blind: BlindInfo | null }): React.JSX.Element {
   return (
     <span className="chip">
-      <span className="badge" style={{ background: t.color }}>
-        {t.label}
-      </span>
-      <span className="chip-name">{t.name}</span>
-      {suffix && <span className="chip-meta">{suffix}</span>}
+      <Badge t={t} blind={blind} />
+      {!blind?.hidden && <span className="chip-name">{t.name}</span>}
+      {suffix && !blind?.hidden && <span className="chip-meta">{suffix}</span>}
     </span>
+  )
+}
+
+/** Coarse SSIM map drawn over the media rect: low-similarity regions are tinted and labelled. */
+function SsimGrid({ cell, m }: { cell: SceneCell; m: MetricResult }): React.JSX.Element {
+  const left = cell.media.x - cell.rect.x
+  const top = cell.media.y - cell.rect.y
+  return (
+    <div
+      className="ssim-grid"
+      style={{
+        left,
+        top,
+        width: cell.media.w,
+        height: cell.media.h,
+        gridTemplateColumns: `repeat(${m.gridCols}, 1fr)`,
+        gridTemplateRows: `repeat(${m.gridRows}, 1fr)`
+      }}
+    >
+      {m.ssimGrid.map((v, i) => {
+        const bad = Math.min(1, Math.max(0, (0.99 - v) / 0.2))
+        return (
+          <span key={i} style={{ background: `rgba(255, 60, 40, ${bad * 0.45})` }}>
+            {v.toFixed(3)}
+          </span>
+        )
+      })}
+    </div>
   )
 }
 
@@ -278,7 +339,9 @@ function CellOverlay({
   selected,
   refId,
   sliderPos,
-  maximized
+  maximized,
+  blind,
+  grid
 }: {
   cell: SceneCell
   byId: Map<string, TrackMeta>
@@ -286,6 +349,8 @@ function CellOverlay({
   refId: string | null
   sliderPos: number
   maximized: boolean
+  blind: BlindInfo | null
+  grid: Record<string, MetricResult> | null
 }): React.JSX.Element | null {
   const { rect } = cell
   const style: React.CSSProperties = { left: rect.x, top: rect.y, width: rect.w, height: rect.h }
@@ -296,10 +361,10 @@ function CellOverlay({
     return (
       <div className="cell-overlay" style={style}>
         <div className="cell-top left">
-          <Chip t={a} suffix={res(a)} />
+          <Chip t={a} suffix={res(a)} blind={blind} />
         </div>
         <div className="cell-top right">
-          <Chip t={b} suffix={res(b)} />
+          <Chip t={b} suffix={res(b)} blind={blind} />
         </div>
         <div className="slider-line" style={{ left: `${sliderPos * 100}%` }}>
           <div className="slider-knob" />
@@ -310,14 +375,16 @@ function CellOverlay({
 
   if (cell.kind === 'diff') {
     const [r, t] = cell.trackIds.map((id) => byId.get(id)!)
+    const m = grid?.[t.id]
     return (
       <div className="cell-overlay" style={style}>
+        {m && <SsimGrid cell={cell} m={m} />}
         <div className="cell-top left">
           <span className="chip">
-            <span className="badge" style={{ background: t.color }}>{t.label}</span>
+            <Badge t={t} blind={blind} />
             <span className="chip-vs">vs</span>
-            <span className="badge" style={{ background: r.color }}>{r.label}</span>
-            <span className="chip-name">{t.name}</span>
+            <Badge t={r} blind={blind} />
+            {!blind?.hidden && <span className="chip-name">{t.name}</span>}
           </span>
         </div>
         {maximized && <div className="cell-hint">双击返回网格</div>}
@@ -326,14 +393,16 @@ function CellOverlay({
   }
 
   const t = byId.get(cell.trackIds[0])!
+  const m = grid?.[t.id]
   return (
-    <div className={`cell-overlay${selected ? ' selected' : ''}`} style={{ ...style, ['--c' as string]: t.color }}>
+    <div className={`cell-overlay${selected ? ' selected' : ''}`} style={{ ...style, ['--c' as string]: blind?.hidden ? '#9a9aa4' : t.color }}>
+      {m && <SsimGrid cell={cell} m={m} />}
       <div className="cell-top left">
-        <Chip t={t} suffix={res(t)} />
-        {refId === t.id && <span className="ref-tag">参考</span>}
+        <Chip t={t} suffix={res(t)} blind={blind} />
+        {refId === t.id && !blind?.hidden && <span className="ref-tag">参考</span>}
       </div>
-      <div className="cell-letter" style={{ background: t.color }}>
-        {t.label}
+      <div className="cell-letter" style={{ background: blind?.hidden ? '#9a9aa4' : t.color }}>
+        {blind ? `#${blind.pos.get(t.id)}` : t.label}
       </div>
       {maximized && <div className="cell-hint">双击返回网格</div>}
     </div>

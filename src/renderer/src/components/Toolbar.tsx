@@ -1,4 +1,6 @@
+import { useEffect, useRef, useState } from 'react'
 import { useStaticState } from '../store'
+import { openProject, saveProject } from '../core/project'
 import { activeTracks, availableModes, effectiveReference, resolveMode } from '../core/modes'
 import { buildScene } from '../core/scene'
 import { oneToOneZoom } from '../core/view'
@@ -12,7 +14,52 @@ const MODES: { mode: ViewMode; label: string; icon: IconName; key: string }[] = 
   { mode: 'difference', label: '差异', icon: 'diff', key: 'D' }
 ]
 
-export function Toolbar({ onImport, stageSize }: { onImport: () => void; stageSize: () => { w: number; h: number } }): React.JSX.Element {
+function Menu({ label, icon, items }: { label: string; icon: IconName; items: { label: string; hint?: string; onClick: () => void }[] }): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent): void => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [open])
+  return (
+    <div className="menu" ref={ref}>
+      <button className={open ? 'on' : ''} onClick={() => setOpen(!open)}>
+        <Icon name={icon} />
+        {label}
+      </button>
+      {open && (
+        <div className="menu-list">
+          {items.map((it) => (
+            <button
+              key={it.label}
+              onClick={() => {
+                setOpen(false)
+                it.onClick()
+              }}
+            >
+              <span>{it.label}</span>
+              {it.hint && <kbd>{it.hint}</kbd>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function Toolbar({
+  onImport,
+  onExport,
+  stageSize
+}: {
+  onImport: () => void
+  onExport: () => void
+  stageSize: () => { w: number; h: number }
+}): React.JSX.Element {
   const s = useStaticState()
   const available = availableModes(s)
   const resolved = resolveMode(s)
@@ -93,6 +140,41 @@ export function Toolbar({ onImport, stageSize }: { onImport: () => void; stageSi
       {s.selection.length === 1 && <span className="hint">再 Ctrl/⌘ + 点击一格，进入滑块对比</span>}
 
       <div className="spacer" />
+
+      <div className="tools">
+        <button className={s.metricsOpen ? 'on' : ''} onClick={() => s.setMetricsOpen(!s.metricsOpen)} title="PSNR / SSIM / ΔE（I）" data-testid="metrics-toggle">
+          <Icon name="chart" />
+          指标
+        </button>
+        {!s.blind.on ? (
+          <button onClick={s.startBlind} disabled={n < 2} title="打乱顺序并隐藏文件名，评估后再揭晓（B）" data-testid="blind-start">
+            <Icon name="eyeOff" />
+            盲测
+          </button>
+        ) : !s.blind.revealed ? (
+          <button className="on" onClick={s.revealBlind} title="显示每一格对应的文件（B）" data-testid="blind-reveal">
+            <Icon name="eye" />
+            揭晓
+          </button>
+        ) : (
+          <button className="on" onClick={s.stopBlind} title="恢复原始顺序（B）">
+            <Icon name="close" />
+            结束盲测
+          </button>
+        )}
+        <Menu
+          label="项目"
+          icon="folder"
+          items={[
+            { label: '打开项目…', hint: 'Ctrl/⌘ + Shift + O', onClick: () => void openProject() },
+            { label: '保存项目…', hint: 'Ctrl/⌘ + S', onClick: () => void saveProject() }
+          ]}
+        />
+        <button onClick={onExport} disabled={n === 0} title="导出视频或截图（Ctrl/⌘ + E）" data-testid="export-open">
+          <Icon name="download" />
+          导出
+        </button>
+      </div>
 
       <div className="zoom">
         <button onClick={() => zoomBy(1 / 1.25)} title="缩小（-）">
