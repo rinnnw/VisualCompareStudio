@@ -4,8 +4,9 @@ import { formatTimecode, frameIndex, stepFrame } from '../core/time'
 import { Icon } from './Icon'
 
 export function Transport(): React.JSX.Element {
-  const { time, playing, rate, loop, muted, duration, fps } = useStore(
+  const { time, playing, rate, loop, muted, duration, fps, exactState } = useStore(
     useShallow((s) => ({
+      exactState: s.exactState,
       time: s.time,
       playing: s.playing,
       rate: s.rate,
@@ -47,6 +48,15 @@ export function Transport(): React.JSX.Element {
         <span className="tc">{formatTimecode(time, fps)}</span>
         <span className="frame">F {frameIndex(time, fps)}</span>
         <span className="dur">/ {formatTimecode(duration, fps)}</span>
+        {exactState !== 'none' && (
+          <span
+            className={`exact ${exactState}`}
+            title={exactState === 'exact' ? '当前画面是逐帧精确解码的结果' : '正在解码精确帧…'}
+            data-testid="exact-state"
+          >
+            {exactState === 'exact' ? '帧精确' : '解码中'}
+          </span>
+        )}
       </div>
 
       <input

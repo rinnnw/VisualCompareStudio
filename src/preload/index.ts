@@ -1,12 +1,28 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { JobProgress, VcsApi } from '../shared/media-types'
 
-// Minimal, read-only surface for the renderer. File access in P1 goes through
-// standard File / Blob URLs, so no filesystem APIs are exposed.
-const api = {
+const api: VcsApi = {
   platform: process.platform,
-  isElectron: true
+  isElectron: true,
+  getPathForFile: (file) => webUtils.getPathForFile(file),
+  prepareMedia: (path, opts) => ipcRenderer.invoke('media:prepare', path, opts),
+  createProxy: (path) => ipcRenderer.invoke('media:proxy', path),
+  saveTemp: (data, name) => ipcRenderer.invoke('media:save-temp', data, name),
+  downloadUrl: (url) => ipcRenderer.invoke('media:download', url),
+  readHead: (path, maxBytes) => ipcRenderer.invoke('media:read-head', path, maxBytes),
+  onJobProgress: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, p: JobProgress): void => cb(p)
+    ipcRenderer.on('job:progress', listener)
+    return () => ipcRenderer.removeListener('job:progress', listener)
+  },
+  saveProject: (project, name) => ipcRenderer.invoke('project:save', project, name),
+  openProject: () => ipcRenderer.invoke('project:open'),
+  saveFile: (data, name, filters) => ipcRenderer.invoke('file:save', data, name, filters),
+  exportStart: (opts) => ipcRenderer.invoke('export:start', opts),
+  exportFrame: (id, rgba) => ipcRenderer.invoke('export:frame', id, rgba),
+  exportFinish: (id) => ipcRenderer.invoke('export:finish', id),
+  exportCancel: (id) => ipcRenderer.invoke('export:cancel', id),
+  showItemInFolder: (path) => ipcRenderer.send('shell:show-item', path)
 }
 
 contextBridge.exposeInMainWorld('vcs', api)
-
-export type VcsApi = typeof api

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { masterFps, PLAYBACK_RATES, timelineDuration, useStore } from './store'
-import { loadFiles } from './core/media'
+import { importClipboard, importFiles } from './core/importing'
 import { stepFrame } from './core/time'
 import { buildScene } from './core/scene'
 import { oneToOneZoom } from './core/view'
@@ -8,7 +8,12 @@ import { Toolbar } from './components/Toolbar'
 import { MediaPanel } from './components/MediaPanel'
 import { Viewer } from './components/Viewer'
 import { Transport } from './components/Transport'
-import { Toast } from './components/Toast'
+import { Timeline } from './components/Timeline'
+import { Jobs, Toast } from './components/Toast'
+import { ExportDialog } from './components/ExportDialog'
+import { UrlDialog } from './components/UrlDialog'
+import { InfoPanel } from './components/InfoPanel'
+import { openProject, saveProject } from './core/project'
 
 const isTyping = (el: EventTarget | null): boolean =>
   el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') &&
@@ -18,18 +23,9 @@ export function App(): React.JSX.Element {
   const fileInput = useRef<HTMLInputElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [urlOpen, setUrlOpen] = useState(false)
   const dragDepth = useRef(0)
-
-  const importFiles = useCallback(async (files: File[]) => {
-    if (files.length === 0) return
-    const s = useStore.getState()
-    s.showToast(`正在导入 ${files.length} 个文件…`)
-    const { tracks, errors } = await loadFiles(files, useStore.getState().tracks)
-    useStore.getState().addTracks(tracks)
-    const after = useStore.getState()
-    if (errors.length) after.showToast(errors.join('\n'))
-    else if (after.toast?.startsWith('正在导入')) after.showToast(null)
-  }, [])
 
   const openPicker = useCallback(() => fileInput.current?.click(), [])
   const stageSize = useCallback(() => {
@@ -37,6 +33,19 @@ export function App(): React.JSX.Element {
     const r = el?.getBoundingClientRect()
     return { w: r?.width ?? 0, h: r?.height ?? 0 }
   }, [])
+
+  // Paste images, files or URLs anywhere (except into text fields)
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent): void => {
+      if (isTyping(e.target)) return
+      void importClipboard(e.clipboardData).then((used) => used && e.preventDefault())
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [])
+
+  // Background ffmpeg jobs (Electron only)
+  useEffect(() => window.vcs?.onJobProgress((p) => useStore.getState().setJob(p.jobId, p.progress, p.label)), [])
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -49,10 +58,13 @@ export function App(): React.JSX.Element {
       const key = e.key
       const mod = e.ctrlKey || e.metaKey
       if (mod) {
-        if (key.toLowerCase() === 'o') {
-          e.preventDefault()
-          openPicker()
-        }
+        const k = key.toLowerCase()
+        if (k === 'o' && e.shiftKey) void openProject()
+        else if (k === 'o') openPicker()
+        else if (k === 's') void saveProject()
+        else if (k === 'e' && s.tracks.length) setExportOpen(true)
+        else return
+        e.preventDefault()
         return
       }
       const handled = ((): boolean => {
@@ -106,6 +118,30 @@ export function App(): React.JSX.Element {
           case 'm':
           case 'M':
             s.toggleMute()
+            return true
+          case 'c':
+          case 'C': {
+            const order = ['rgb', 'r', 'g', 'b', 'a', 'luma'] as const
+            s.setDisplay({ channel: order[(order.indexOf(s.display.channel) + (e.shiftKey ? order.length - 1 : 1)) % order.length] })
+            return true
+          }
+          case 'p':
+          case 'P':
+            s.setInspectorOn(!s.inspectorOn)
+            return true
+          case 'n':
+          case 'N':
+            s.setInfoOpen(!s.infoOpen)
+            return true
+          case 'i':
+          case 'I':
+            s.setMetricsOpen(!s.metricsOpen)
+            return true
+          case 'b':
+          case 'B':
+            if (!s.blind.on) s.startBlind()
+            else if (!s.blind.revealed) s.revealBlind()
+            else s.stopBlind()
             return true
           case '0':
             s.resetView()
@@ -165,19 +201,21 @@ export function App(): React.JSX.Element {
         void importFiles(Array.from(e.dataTransfer.files))
       }}
     >
-      <Toolbar onImport={openPicker} stageSize={stageSize} />
+      <Toolbar onImport={openPicker} onImportUrl={() => setUrlOpen(true)} onExport={() => setExportOpen(true)} stageSize={stageSize} />
       <div className="body">
         <MediaPanel onImport={openPicker} />
         <main className="main" ref={stageRef}>
           <Viewer onImport={openPicker} />
+          <Timeline />
           <Transport />
         </main>
+        <InfoPanel />
       </div>
       <input
         ref={fileInput}
         type="file"
         multiple
-        accept="video/*,image/*,.mkv,.mov"
+        accept="video/*,image/*,.mkv,.mov,.heic,.heif,.tif,.tiff,.exr,.psd,.dpx,.jp2,.j2k,.qoi,.hdr,.tga,.pfm"
         hidden
         data-testid="file-input"
         onChange={(e) => {
@@ -186,6 +224,9 @@ export function App(): React.JSX.Element {
         }}
       />
       {dragging && <div className="drop-overlay">松开以导入</div>}
+      {urlOpen && <UrlDialog onClose={() => setUrlOpen(false)} />}
+      {exportOpen && <ExportDialog onClose={() => setExportOpen(false)} stageSize={stageSize} />}
+      <Jobs />
       <Toast />
     </div>
   )

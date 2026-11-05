@@ -1,9 +1,22 @@
+import { useEffect, useRef, useState } from 'react'
 import { useStaticState } from '../store'
+import { openProject, saveProject } from '../core/project'
+import { importClipboard } from '../core/importing'
 import { activeTracks, availableModes, effectiveReference, resolveMode } from '../core/modes'
 import { buildScene } from '../core/scene'
 import { oneToOneZoom } from '../core/view'
-import type { ViewMode } from '../core/types'
+import type { DisplaySettings, ViewMode } from '../core/types'
 import { Icon, type IconName } from './Icon'
+
+export const CHANNEL_LABEL: Record<DisplaySettings['channel'], string> = {
+  rgb: 'RGB',
+  r: 'R 通道',
+  g: 'G 通道',
+  b: 'B 通道',
+  a: 'Alpha 通道',
+  luma: '亮度'
+}
+const BG_LABEL: Record<DisplaySettings['background'], string> = { checker: '棋盘格', black: '黑色', white: '白色' }
 
 const MODES: { mode: ViewMode; label: string; icon: IconName; key: string }[] = [
   { mode: 'grid', label: '网格', icon: 'grid', key: 'G' },
@@ -12,7 +25,76 @@ const MODES: { mode: ViewMode; label: string; icon: IconName; key: string }[] = 
   { mode: 'difference', label: '差异', icon: 'diff', key: 'D' }
 ]
 
-export function Toolbar({ onImport, stageSize }: { onImport: () => void; stageSize: () => { w: number; h: number } }): React.JSX.Element {
+type MenuItem = { label: string; hint?: string; onClick: () => void; checked?: boolean } | { section: string }
+
+function Menu({
+  label,
+  icon,
+  items,
+  className
+}: {
+  label: string
+  icon: IconName
+  items: MenuItem[]
+  className?: string
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: PointerEvent): void => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [open])
+  return (
+    <div className="menu" ref={ref}>
+      <button className={`${className ?? ''}${open ? ' on' : ''}`} onClick={() => setOpen(!open)} aria-label={label || '更多'}>
+        <Icon name={icon} />
+        {label}
+      </button>
+      {open && (
+        <div className="menu-list">
+          {items.map((it) =>
+            'section' in it ? (
+              <div key={it.section} className="menu-section">
+                {it.section}
+              </div>
+            ) : (
+              <button
+                key={it.label}
+                className={it.checked ? 'checked' : ''}
+                onClick={() => {
+                  setOpen(false)
+                  it.onClick()
+                }}
+              >
+                <span>
+                  {it.checked !== undefined && <span className="check">{it.checked ? '●' : ''}</span>}
+                  {it.label}
+                </span>
+                {it.hint && <kbd>{it.hint}</kbd>}
+              </button>
+            )
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function Toolbar({
+  onImport,
+  onImportUrl,
+  onExport,
+  stageSize
+}: {
+  onImport: () => void
+  onImportUrl: () => void
+  onExport: () => void
+  stageSize: () => { w: number; h: number }
+}): React.JSX.Element {
   const s = useStaticState()
   const available = availableModes(s)
   const resolved = resolveMode(s)
@@ -94,6 +176,68 @@ export function Toolbar({ onImport, stageSize }: { onImport: () => void; stageSi
 
       <div className="spacer" />
 
+      <div className="tools">
+        <Menu
+          label={CHANNEL_LABEL[s.display.channel] === 'RGB' ? '显示' : CHANNEL_LABEL[s.display.channel]}
+          icon="layers"
+          className={s.display.channel !== 'rgb' ? 'on' : ''}
+          items={[
+            { section: '通道（C 切换）' },
+            ...(Object.keys(CHANNEL_LABEL) as DisplaySettings['channel'][]).map((c) => ({
+              label: CHANNEL_LABEL[c],
+              checked: s.display.channel === c,
+              onClick: () => s.setDisplay({ channel: c })
+            })),
+            { section: '透明区域背景' },
+            ...(Object.keys(BG_LABEL) as DisplaySettings['background'][]).map((b) => ({
+              label: BG_LABEL[b],
+              checked: s.display.background === b,
+              onClick: () => s.setDisplay({ background: b })
+            }))
+          ]}
+        />
+        <button className={s.inspectorOn ? 'on' : ''} onClick={() => s.setInspectorOn(!s.inspectorOn)} disabled={n === 0} title="像素检查：悬停查看同一位置在每一路的像素值和放大镜（P）" data-testid="inspector-toggle">
+          <Icon name="pipette" />
+          取色
+        </button>
+        <button className={s.infoOpen ? 'on' : ''} onClick={() => s.setInfoOpen(!s.infoOpen)} disabled={s.tracks.length === 0} title="文件信息、EXIF、生成参数和直方图（N）" data-testid="info-toggle">
+          <Icon name="info" />
+          信息
+        </button>
+        <button className={s.metricsOpen ? 'on' : ''} onClick={() => s.setMetricsOpen(!s.metricsOpen)} title="PSNR / SSIM / ΔE（I）" data-testid="metrics-toggle">
+          <Icon name="chart" />
+          指标
+        </button>
+        {!s.blind.on ? (
+          <button onClick={s.startBlind} disabled={n < 2} title="打乱顺序并隐藏文件名，评估后再揭晓（B）" data-testid="blind-start">
+            <Icon name="eyeOff" />
+            盲测
+          </button>
+        ) : !s.blind.revealed ? (
+          <button className="on" onClick={s.revealBlind} title="显示每一格对应的文件（B）" data-testid="blind-reveal">
+            <Icon name="eye" />
+            揭晓
+          </button>
+        ) : (
+          <button className="on" onClick={s.stopBlind} title="恢复原始顺序（B）">
+            <Icon name="close" />
+            结束盲测
+          </button>
+        )}
+        <Menu
+          label="项目"
+          icon="folder"
+          items={[
+            { label: '打开项目…', hint: 'Ctrl/⌘ + Shift + O', onClick: () => void openProject() },
+            { label: '保存项目…', hint: 'Ctrl/⌘ + S', onClick: () => void saveProject() }
+          ]}
+        />
+        <button onClick={onExport} disabled={n === 0} title="导出视频或截图（Ctrl/⌘ + E）" data-testid="export-open">
+          <Icon name="download" />
+          导出
+        </button>
+      </div>
+
       <div className="zoom">
         <button onClick={() => zoomBy(1 / 1.25)} title="缩小（-）">
           <Icon name="zoomOut" />
@@ -110,10 +254,22 @@ export function Toolbar({ onImport, stageSize }: { onImport: () => void; stageSi
         </button>
       </div>
 
-      <button className="primary" onClick={onImport}>
-        <Icon name="upload" />
-        导入
-      </button>
+      <div className="split">
+        <button className="primary" onClick={onImport} title="导入文件（Ctrl/⌘ + O），也可以直接拖入窗口">
+          <Icon name="upload" />
+          导入
+        </button>
+        <Menu
+          label=""
+          icon="chevron"
+          className="primary"
+          items={[
+            { label: '选择文件…', hint: 'Ctrl/⌘ + O', onClick: onImport },
+            { label: '从剪贴板粘贴', hint: 'Ctrl/⌘ + V', onClick: () => void importClipboard() },
+            { label: '从网址导入…', onClick: onImportUrl }
+          ]}
+        />
+      </div>
     </header>
   )
 }

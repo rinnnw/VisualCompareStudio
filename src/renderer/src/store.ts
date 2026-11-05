@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
-import { activeTracks, availableModes, effectiveReference, MAX_TRACKS } from './core/modes'
-import type { DiffSettings, TrackMeta, ViewMode, ViewState } from './core/types'
+import { activeTracks, availableModes, effectiveReference, MAX_TRACKS, shuffled } from './core/modes'
+import type { DiffSettings, DisplaySettings, TrackMeta, ViewMode, ViewState } from './core/types'
+import type { MetricResult } from './core/metrics'
 import { DEFAULT_VIEW } from './core/view'
 
 export const PLAYBACK_RATES = [0.1, 0.25, 0.5, 1, 1.5, 2, 4]
@@ -21,6 +22,7 @@ export interface AppState {
   view: ViewState
   sliderPos: number
   diff: DiffSettings
+  display: DisplaySettings
 
   playing: boolean
   time: number
@@ -31,6 +33,20 @@ export interface AppState {
   seekToken: number
 
   toast: string | null
+  /** Background ffmpeg jobs (Electron), keyed by job id. */
+  jobs: Record<string, { progress: number; label: string }>
+  /** Whether the paused view shows exactly decoded frames. */
+  exactState: 'exact' | 'pending' | 'none'
+  /** Play low-resolution proxies instead of the originals (when they exist). */
+  useProxies: boolean
+  /** Blind test: tracks shown in a shuffled order with names hidden until revealed. */
+  blind: { on: boolean; revealed: boolean; order: string[] }
+  metricsOpen: boolean
+  inspectorOn: boolean
+  infoOpen: boolean
+  /** Latest metrics per target track (vs the reference), or null while stale. */
+  metrics: { results: Record<string, MetricResult>; referenceId: string; width: number; height: number; frame: number } | null
+  ssimGridOn: boolean
 
   addTracks: (tracks: TrackMeta[]) => void
   removeTrack: (id: string) => void
@@ -38,7 +54,6 @@ export interface AppState {
   moveTrack: (id: string, toIndex: number) => void
   setReference: (id: string) => void
   setAudio: (id: string) => void
-  setTrackFps: (id: string, fps: number) => void
 
   setMode: (mode: ViewMode) => void
   setGridCols: (cols: number) => void
@@ -51,6 +66,7 @@ export interface AppState {
   resetView: () => void
   setSliderPos: (pos: number) => void
   setDiff: (patch: Partial<DiffSettings>) => void
+  setDisplay: (patch: Partial<DisplaySettings>) => void
 
   togglePlay: () => void
   setPlaying: (playing: boolean) => void
@@ -61,11 +77,23 @@ export interface AppState {
   toggleMute: () => void
 
   showToast: (msg: string | null) => void
+  setJob: (id: string, progress: number, label: string) => void
+  startBlind: () => void
+  revealBlind: () => void
+  stopBlind: () => void
+  setMetricsOpen: (open: boolean) => void
+  setInspectorOn: (on: boolean) => void
+  setInfoOpen: (open: boolean) => void
+  setMetrics: (m: AppState['metrics']) => void
+  setSsimGridOn: (on: boolean) => void
+  setUseProxies: (on: boolean) => void
+  setTrackOffset: (id: string, offset: number) => void
+  patchTrack: (id: string, patch: Partial<TrackMeta>) => void
 }
 
-/** Length of the timeline: the longest active video. */
+/** Length of the timeline: the end of the last active video clip (offset + duration). */
 export function timelineDuration(s: Pick<AppState, 'tracks'>): number {
-  return activeTracks(s.tracks).reduce((m, t) => (t.kind === 'video' ? Math.max(m, t.duration) : m), 0)
+  return activeTracks(s.tracks).reduce((m, t) => (t.kind === 'video' ? Math.max(m, t.offset + t.duration) : m), 0)
 }
 
 /** Frame rate used for stepping / timecode: the reference video, else the first active video. */
@@ -101,6 +129,7 @@ export const useStore = create<AppState>()((set, get) => ({
   view: DEFAULT_VIEW,
   sliderPos: 0.5,
   diff: { metric: 'perceptual', amp: 5, threshold: 0.02, opacity: 1 },
+  display: { channel: 'rgb', background: 'checker' },
 
   playing: false,
   time: 0,
@@ -110,6 +139,15 @@ export const useStore = create<AppState>()((set, get) => ({
   seekToken: 0,
 
   toast: null,
+  jobs: {},
+  exactState: 'none',
+  useProxies: false,
+  blind: { on: false, revealed: false, order: [] },
+  metricsOpen: false,
+  inspectorOn: false,
+  infoOpen: false,
+  metrics: null,
+  ssimGridOn: false,
 
   addTracks: (incoming) =>
     set((s) => {
@@ -157,9 +195,6 @@ export const useStore = create<AppState>()((set, get) => ({
 
   setReference: (id) => set({ referenceId: id }),
   setAudio: (id) => set((s) => ({ audioId: s.audioId === id ? null : id })),
-  setTrackFps: (id, fps) =>
-    set((s) => ({ tracks: s.tracks.map((t) => (t.id === id ? { ...t, fps, fpsEstimated: false } : t)) })),
-
   setMode: (mode) =>
     set((s) => {
       if (!availableModes(s)[mode]) return {}
@@ -192,6 +227,7 @@ export const useStore = create<AppState>()((set, get) => ({
   resetView: () => set({ view: DEFAULT_VIEW }),
   setSliderPos: (pos) => set({ sliderPos: Math.min(1, Math.max(0, pos)) }),
   setDiff: (patch) => set((s) => ({ diff: { ...s.diff, ...patch } })),
+  setDisplay: (patch) => set((s) => ({ display: { ...s.display, ...patch } })),
 
   togglePlay: () => {
     const s = get()
@@ -206,10 +242,37 @@ export const useStore = create<AppState>()((set, get) => ({
   toggleLoop: () => set((s) => ({ loop: !s.loop })),
   toggleMute: () => set((s) => ({ muted: !s.muted })),
 
-  showToast: (toast) => set({ toast })
+  showToast: (toast) => set({ toast }),
+  setJob: (id, progress, label) =>
+    set((s) => {
+      const jobs = { ...s.jobs }
+      if (progress >= 1 || progress < 0 && !label) delete jobs[id]
+      else jobs[id] = { progress, label }
+      return { jobs }
+    }),
+  startBlind: () =>
+    set((s) => ({
+      blind: { on: true, revealed: false, order: shuffled(activeTracks(s.tracks).map((t) => t.id)) },
+      selection: [],
+      maximizedId: null
+    })),
+  revealBlind: () => set((s) => ({ blind: { ...s.blind, revealed: true } })),
+  stopBlind: () => set({ blind: { on: false, revealed: false, order: [] } }),
+  setMetricsOpen: (metricsOpen) => set({ metricsOpen }),
+  setInspectorOn: (inspectorOn) => set({ inspectorOn }),
+  setInfoOpen: (infoOpen) => set({ infoOpen }),
+  setMetrics: (metrics) => set({ metrics }),
+  setSsimGridOn: (ssimGridOn) => set({ ssimGridOn }),
+  setUseProxies: (useProxies) => set({ useProxies }),
+  setTrackOffset: (id, offset) =>
+    set((s) => ({ tracks: s.tracks.map((t) => (t.id === id ? { ...t, offset: Math.max(0, offset) } : t)) })),
+  patchTrack: (id, patch) => set((s) => ({ tracks: s.tracks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }))
 }))
 
 /** Whole store except the playback clock, so panels don't re-render on every frame. */
 export function useStaticState(): Omit<AppState, 'time'> {
   return useStore(useShallow(({ time: _time, ...rest }) => rest))
 }
+
+/** True while names must stay hidden. */
+export const isBlindHidden = (s: Pick<AppState, 'blind'>): boolean => s.blind.on && !s.blind.revealed

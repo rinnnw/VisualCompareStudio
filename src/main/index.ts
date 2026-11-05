@@ -1,10 +1,16 @@
 import { app, BrowserWindow, Menu, shell } from 'electron'
 import { join } from 'node:path'
+import { MediaService, registerMediaScheme } from './media-service'
+import { ExportManager } from './export'
+import { registerIpc } from './ipc'
 
 // Without a usable GPU (VMs, Remote Desktop, blocklisted drivers) Chromium no longer falls back
 // to software WebGL on its own, and the viewer needs WebGL2. The app only runs its own bundled
 // code under a strict CSP, so enabling the SwiftShader fallback is safe here.
 app.commandLine.appendSwitch('enable-unsafe-swiftshader')
+
+registerMediaScheme()
+const exporter = new ExportManager()
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -65,13 +71,20 @@ if (!app.requestSingleInstanceLock()) {
     }
   })
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
+    const media = new MediaService((p) => {
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('job:progress', p)
+    })
+    await media.init()
+    registerIpc(media, exporter)
     buildMenu()
     createWindow()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
   })
+
+  app.on('will-quit', () => exporter.cancelAll())
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
