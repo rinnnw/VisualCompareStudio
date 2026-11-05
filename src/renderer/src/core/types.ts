@@ -82,3 +82,19 @@ export interface Cell {
   /** single: [track]; slider: [left, right]; diff: [reference, target] */
   trackIds: string[]
 }
+
+/** Result of aligning a track onto the reference (automatic or manual). */
+export interface Alignment {
+  /** Reference the transform was computed against; ignored once another reference is chosen. */
+  refId: string
+  /** Normalised reference → target affine (see core/alignmath.ts). */
+  m: [number, number, number, number, number, number]
+  /** NCC after alignment (automatic only). */
+  score: number | null
+  /** Share of the reference covered by the target. */
+  overlap: number | null
+  inliers: number | null
+  manual: boolean
+  /** Target content rectangle (normalised) excluding black bars; outside it counts as no data. */
+  clip?: [number, number, number, number]
+}

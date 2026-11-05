@@ -125,6 +125,12 @@ export function App(): React.JSX.Element {
             s.setDisplay({ channel: order[(order.indexOf(s.display.channel) + (e.shiftKey ? order.length - 1 : 1)) % order.length] })
             return true
           }
+          case 'a':
+          case 'A':
+            if (Object.keys(s.alignments).length === 0) return false
+            s.setAlignOn(!s.alignOn)
+            s.showToast(s.alignOn ? '已关闭对齐（按 A 恢复）' : '已应用对齐')
+            return true
           case 'p':
           case 'P':
             s.setInspectorOn(!s.inspectorOn)
@@ -150,8 +156,7 @@ export function App(): React.JSX.Element {
             const { w, h } = stageSize()
             const [cell] = buildScene(s, w, h)
             if (!cell) return false
-            const t = s.tracks.find((x) => x.id === cell.primaryId)!
-            s.setView({ zoom: oneToOneZoom(cell.rect, t.width, t.height, window.devicePixelRatio || 1), cx: s.view.cx, cy: s.view.cy })
+            s.setView({ zoom: oneToOneZoom(cell.rect, cell.geom.w, cell.geom.h, window.devicePixelRatio || 1), cx: s.view.cx, cy: s.view.cy })
             return true
           }
           case '+':

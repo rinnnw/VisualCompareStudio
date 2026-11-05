@@ -1,7 +1,7 @@
 import { disposeMedia, loadSources } from './media'
 import { useStore, type AppState } from '../store'
 import type { ProjectFile } from '../../../shared/media-types'
-import type { DiffSettings, ViewMode, ViewState } from './types'
+import type { Alignment, DiffSettings, ViewMode, ViewState } from './types'
 
 interface Settings {
   mode: ViewMode
@@ -13,6 +13,9 @@ interface Settings {
   rate: number
   time: number
   pairIndices: [number, number] | null
+  alignOn?: boolean
+  /** Alignment per saved track index (the reference is stored as an index too). */
+  alignments?: { index: number; refIndex: number; m: Alignment['m']; manual: boolean; score: number | null; clip?: Alignment['clip'] }[]
 }
 
 /** Serialisable snapshot of the comparison. Tracks without a path on disk cannot be saved. */
@@ -29,7 +32,11 @@ export function buildProject(s: AppState): { project: ProjectFile; skipped: stri
     loop: s.loop,
     rate: s.rate,
     time: s.time,
-    pairIndices: s.pair ? [index(s.pair[0]), index(s.pair[1])] : null
+    pairIndices: s.pair ? [index(s.pair[0]), index(s.pair[1])] : null,
+    alignOn: s.alignOn,
+    alignments: Object.entries(s.alignments)
+      .map(([id, a]) => ({ index: index(id), refIndex: index(a.refId), m: a.m, manual: a.manual, score: a.score, clip: a.clip }))
+      .filter((a) => a.index >= 0 && a.refIndex >= 0)
   }
   return {
     project: {
@@ -79,7 +86,7 @@ export async function openProject(): Promise<void> {
   const { project } = opened
   s.setPlaying(false)
   for (const t of s.tracks) disposeMedia(t.id)
-  useStore.setState({ tracks: [], referenceId: null, audioId: null, pair: null, selection: [], maximizedId: null, metrics: null })
+  useStore.setState({ tracks: [], referenceId: null, audioId: null, pair: null, selection: [], maximizedId: null, metrics: null, alignments: {} })
   s.stopBlind()
   s.showToast(`正在打开项目（${project.tracks.length} 路）…`)
 
@@ -110,6 +117,13 @@ export async function openProject(): Promise<void> {
     loop: st.loop ?? true,
     rate: st.rate ?? 1
   })
+  const alignments: Record<string, Alignment> = {}
+  for (const a of st.alignments ?? []) {
+    const id = idAt(a.index)
+    const refId = idAt(a.refIndex)
+    if (id && refId) alignments[id] = { refId, m: a.m, manual: a.manual, score: a.score, overlap: null, inliers: null, clip: a.clip }
+  }
+  useStore.setState({ alignments, alignOn: st.alignOn ?? true })
   const pair = st.pairIndices ? ([idAt(st.pairIndices[0]), idAt(st.pairIndices[1])] as const) : null
   if (pair?.[0] && pair[1]) useStore.getState().openPair(pair[0], pair[1])
   useStore.getState().seek(st.time ?? 0)

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { isBlindHidden, masterFps, useStore } from '../store'
 import { displayOrder, effectiveReference } from '../core/modes'
+import { activeAlignment, activeClip } from '../core/scene'
 import { exactFrames } from '../core/exactframes'
 import { analysisSize, currentSource, grabPixels } from '../core/pixels'
 import { frameIndex } from '../core/time'
@@ -48,7 +49,12 @@ function useMetricsRunner(): Status {
         setStatus('waiting')
         return
       }
-      const key = [s.time.toFixed(5), ref, s.exactState, ...order.map((t) => `${t.id}@${t.offset}`)].join('|')
+      const key = [
+        s.time.toFixed(5),
+        ref,
+        s.exactState,
+        ...order.map((t) => `${t.id}@${t.offset}:${activeAlignment(s, t.id)?.join(',') ?? ''}`)
+      ].join('|')
       if (key === keyRef.current) return
       keyRef.current = key
       setStatus('computing')
@@ -65,7 +71,7 @@ function useMetricsRunner(): Status {
       for (const id of ids) {
         if (id === ref) continue
         const src = currentSource(id)
-        if (src) targets.push({ id, data: grabPixels(src, w, h).buffer })
+        if (src) targets.push({ id, data: grabPixels(src, w, h, activeAlignment(s, id), activeClip(s, id)).buffer })
       }
       const refData = grabPixels(refSrc, w, h).buffer
       const jobId = ++jobRef.current
@@ -85,7 +91,7 @@ function useMetricsRunner(): Status {
   return status
 }
 
-const fmt = (v: number, d: number): string => (Number.isFinite(v) ? v.toFixed(d) : '∞')
+const fmt = (v: number, d: number): string => (Number.isNaN(v) ? '—' : Number.isFinite(v) ? v.toFixed(d) : '∞')
 const ssimTone = (v: number): string => (v >= 0.98 ? 'good' : v >= 0.9 ? 'ok' : 'bad')
 
 export function MetricsPanel(): React.JSX.Element | null {
@@ -149,6 +155,7 @@ export function MetricsPanel(): React.JSX.Element | null {
             <th title="结构相似度（亮度，11×11 高斯窗口），1 为完全一致">SSIM</th>
             <th title="CIEDE2000 色差均值，&lt; 1 人眼几乎不可见">ΔE 均值</th>
             <th title="95% 像素的色差不超过该值">ΔE P95</th>
+            <th title="参与比较的画面比例">区域</th>
           </tr>
         </thead>
         <tbody>
@@ -166,6 +173,9 @@ export function MetricsPanel(): React.JSX.Element | null {
                 <td className={m ? ssimTone(m.ssim) : ''}>{m ? fmt(m.ssim, 4) : '—'}</td>
                 <td>{m ? fmt(m.deltaEMean, 2) : '—'}</td>
                 <td>{m ? fmt(m.deltaEP95, 2) : '—'}</td>
+                <td className="mp-cov" title="参与比较的画面比例（对齐后两路都有画面的区域）">
+                  {m && m.coverage < 0.995 ? `${Math.round(m.coverage * 100)}%` : ''}
+                </td>
               </tr>
             )
           })}

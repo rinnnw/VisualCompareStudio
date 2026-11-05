@@ -1,5 +1,6 @@
 import { FRAG_DIFF, FRAG_SINGLE, FRAG_SLIDER, VERT } from './shaders'
 import type { Cell, DiffSettings, DisplaySettings, Rect } from '../core/types'
+import { IDENTITY, type Affine } from '../core/alignmath'
 
 /** Anything that can be uploaded as a frame: a playing / paused element or a decoded VideoFrame. */
 export type TexSource = HTMLVideoElement | HTMLImageElement | VideoFrame
@@ -25,6 +26,18 @@ interface Program {
 export interface DrawCell extends Cell {
   /** On-screen rect of the media (CSS px), already including zoom / pan. */
   media: Rect
+  /** Per texture: reference → texture image transform (alignment), or null for identity. */
+  uv?: (Affine | null)[]
+  /** Per texture: content rectangle (normalised), or null for the whole image. */
+  clip?: ([number, number, number, number] | null)[]
+}
+
+const FULL = [0, 0, 1, 1]
+
+/** Column-major mat3 for a 2×3 affine. */
+function mat3(m: Affine | null | undefined): Float32Array {
+  const a = m ?? IDENTITY
+  return new Float32Array([a[0], a[3], 0, a[1], a[4], 0, a[2], a[5], 1])
 }
 
 export interface FrameParams {
@@ -57,7 +70,7 @@ export class GLRenderer {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
 
-    const uniforms = ['u_rect', 'u_canvas', 'u_tex0', 'u_tex1', 'u_split', 'u_metric', 'u_amp', 'u_threshold', 'u_opacity', 'u_channel', 'u_bg', 'u_checker']
+    const uniforms = ['u_rect', 'u_canvas', 'u_tex0', 'u_tex1', 'u_split', 'u_metric', 'u_amp', 'u_threshold', 'u_opacity', 'u_channel', 'u_bg', 'u_checker', 'u_uvm0', 'u_uvm1', 'u_clip0', 'u_clip1']
     this.programs = {
       single: this.makeProgram(VERT, FRAG_SINGLE, uniforms),
       slider: this.makeProgram(VERT, FRAG_SLIDER, uniforms),
@@ -194,6 +207,10 @@ export class GLRenderer {
       gl.uniform1i(loc.u_channel, CHANNELS.indexOf(frame.display.channel))
       gl.uniform1i(loc.u_bg, BACKGROUNDS.indexOf(frame.display.background))
       gl.uniform1f(loc.u_checker, 8 * dpr)
+      gl.uniformMatrix3fv(loc.u_uvm0, false, mat3(cell.uv?.[0]))
+      gl.uniformMatrix3fv(loc.u_uvm1, false, mat3(cell.uv?.[1]))
+      gl.uniform4fv(loc.u_clip0, cell.clip?.[0] ?? FULL)
+      gl.uniform4fv(loc.u_clip1, cell.clip?.[1] ?? FULL)
       entries.forEach((e, i) => {
         this.bindTexture(i, e!, m.w * dpr)
         gl.uniform1i(i === 0 ? loc.u_tex0 : loc.u_tex1, i)

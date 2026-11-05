@@ -28,11 +28,9 @@ export function nativeLayout(s: AppState, stage: { w: number; h: number }): { si
   const rows = new Set(cells.map((c) => Math.round(c.rect.y))).size
   let cw = 0
   let ch = 0
-  for (const id of new Set(cells.flatMap((c) => c.trackIds))) {
-    const t = s.tracks.find((x) => x.id === id)
-    if (!t) continue
-    cw = Math.max(cw, t.width)
-    ch = Math.max(ch, t.height)
+  for (const cell of cells) {
+    cw = Math.max(cw, cell.geom.w)
+    ch = Math.max(ch, cell.geom.h)
   }
   const { w, h } = nativeCanvasSize(cols, rows, cw, ch)
   return { size: { w, h }, state: { ...s, view: DEFAULT_VIEW, gridCols: cols, maximizedId: s.maximizedId } }

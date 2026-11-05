@@ -3,6 +3,7 @@ import { useStore } from '../store'
 import { exactFrames } from '../core/exactframes'
 import { currentSource, samplePatch } from '../core/pixels'
 import { loupePosition, pixelAt, pixelCenterOnScreen, toHex } from '../core/inspect'
+import { apply, type Affine } from '../core/alignmath'
 import { deltaE2000, srgbToLab } from '../core/color'
 import { sourceSize } from '../gl/renderer'
 import type { SceneCell } from '../core/scene'
@@ -85,7 +86,8 @@ export function Inspector({
   order,
   refId,
   blindHidden,
-  blindPos
+  blindPos,
+  transformFor
 }: {
   cells: SceneCell[]
   hover: Hover | null
@@ -94,6 +96,7 @@ export function Inspector({
   refId: string | null
   blindHidden: boolean
   blindPos: Map<string, number> | null
+  transformFor: (id: string) => { m: Affine; clip: [number, number, number, number] | null } | null
 }): React.JSX.Element | null {
   // Re-sample when a new exact frame arrives or playback advances.
   const [tick, bump] = useReducer((x: number) => x + 1, 0)
@@ -109,14 +112,19 @@ export function Inspector({
       if (!src) continue
       const { w, h } = sourceSize(src)
       if (!w || !h) continue
-      const { x, y } = pixelAt(hover.u, hover.v, w, h)
+      // aligned tracks: the hovered reference point maps to a different spot in their own image
+      const tr = transformFor(id)
+      const [u, v] = tr ? apply(tr.m, hover.u, hover.v) : [hover.u, hover.v]
+      const [cx0, cy0, cx1, cy1] = tr?.clip ?? [0, 0, 1, 1]
+      if (u < cx0 || v < cy0 || u >= cx1 || v >= cy1) continue
+      const { x, y } = pixelAt(u, v, w, h)
       const patch = samplePatch(src, x, y, R)
       const i = (R * patch.width + R) * 4
       out.set(id, { id, x, y, w, h, patch, rgba: [patch.data[i], patch.data[i + 1], patch.data[i + 2], patch.data[i + 3]] })
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hover, cells, tick, time])
+  }, [hover, cells, tick, time, transformFor])
 
   if (!hover || samples.size === 0) return null
   const tag = (t: TrackMeta): string => (blindHidden ? `#${blindPos?.get(t.id)}` : blindPos ? `#${blindPos.get(t.id)} ${t.label}` : t.label)
@@ -130,9 +138,10 @@ export function Inspector({
     <>
       {cells.map((cell) => {
         const ids = cell.kind === 'diff' ? [cell.trackIds[1], cell.trackIds[0]] : cell.trackIds
-        const first = samples.get(ids[0])
-        if (!first) return null
-        const anchor = pixelCenterOnScreen(cell.media, first.x, first.y, first.w, first.h)
+        if (!ids.some((id) => samples.has(id))) return null
+        // marker at the hovered pixel of the cell's layout geometry (the reference frame when aligned)
+        const g = pixelAt(hover.u, hover.v, cell.geom.w, cell.geom.h)
+        const anchor = pixelCenterOnScreen(cell.media, g.x, g.y, cell.geom.w, cell.geom.h)
         if (anchor.x < cell.rect.x || anchor.x > cell.rect.x + cell.rect.w || anchor.y < cell.rect.y || anchor.y > cell.rect.y + cell.rect.h) return null
         return (
           <div key={cell.key}>

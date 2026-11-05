@@ -6,12 +6,11 @@ export const VERT = /* glsl */ `#version 300 es
 in vec2 a_pos;
 uniform vec4 u_rect;   // x, y, w, h in device pixels, origin top-left
 uniform vec2 u_canvas; // canvas size in device pixels
-out vec2 v_uv;
+out vec2 v_img; // image coordinates of the reference frame, 0–1, origin top-left
 void main() {
   vec2 p = u_rect.xy + a_pos * u_rect.zw;
   gl_Position = vec4(p.x / u_canvas.x * 2.0 - 1.0, 1.0 - p.y / u_canvas.y * 2.0, 0.0, 1.0);
-  // Textures are uploaded with UNPACK_FLIP_Y, so the image's top row lives at v = 1.
-  v_uv = vec2(a_pos.x, 1.0 - a_pos.y);
+  v_img = a_pos;
 }
 `
 
@@ -19,6 +18,19 @@ void main() {
 // Shared by every fragment shader: how a texel is presented (transparency background and
 // channel isolation). Textures are uploaded with straight (non-premultiplied) alpha.
 const PRESENT = /* glsl */ `
+in vec2 v_img;
+// Per texture: reference-frame image coords → this texture's image coords (identity unless aligned).
+uniform mat3 u_uvm0;
+uniform mat3 u_uvm1;
+// Per texture: region with picture content (x0, y0, x1, y1); outside it there is no data.
+uniform vec4 u_clip0;
+uniform vec4 u_clip1;
+
+vec2 mapUV(mat3 m) { return (m * vec3(v_img, 1.0)).xy; }
+bool insideUV(vec2 t, vec4 c) { return all(greaterThanEqual(t, c.xy)) && all(lessThanEqual(t, c.zw)); }
+// Textures are uploaded with UNPACK_FLIP_Y, so the image's top row lives at v = 1.
+vec4 fetch(sampler2D s, vec2 t, vec4 c) { return insideUV(t, c) ? texture(s, vec2(t.x, 1.0 - t.y)) : vec4(0.0); }
+
 uniform int u_channel;    // 0 RGB, 1 R, 2 G, 3 B, 4 alpha, 5 luma
 uniform int u_bg;         // 0 checkerboard, 1 black, 2 white
 uniform float u_checker;  // checker square size in device pixels
@@ -48,23 +60,21 @@ vec3 present(vec4 c) {
 
 export const FRAG_SINGLE = /* glsl */ `#version 300 es
 precision highp float;
-in vec2 v_uv;
 uniform sampler2D u_tex0;
 out vec4 o;
 ${PRESENT}
-void main() { o = vec4(present(texture(u_tex0, v_uv)), 1.0); }
+void main() { o = vec4(present(fetch(u_tex0, mapUV(u_uvm0), u_clip0)), 1.0); }
 `
 
 export const FRAG_SLIDER = /* glsl */ `#version 300 es
 precision highp float;
-in vec2 v_uv;
 uniform sampler2D u_tex0; // left
 uniform sampler2D u_tex1; // right
 uniform float u_split;    // device-pixel x of the divider
 out vec4 o;
 ${PRESENT}
 void main() {
-  vec4 c = gl_FragCoord.x < u_split ? texture(u_tex0, v_uv) : texture(u_tex1, v_uv);
+  vec4 c = gl_FragCoord.x < u_split ? fetch(u_tex0, mapUV(u_uvm0), u_clip0) : fetch(u_tex1, mapUV(u_uvm1), u_clip1);
   o = vec4(present(c), 1.0);
 }
 `
@@ -72,7 +82,6 @@ void main() {
 // Colour maths mirrors core/color.ts (unit-tested against CIEDE2000 reference data).
 export const FRAG_DIFF = /* glsl */ `#version 300 es
 precision highp float;
-in vec2 v_uv;
 uniform sampler2D u_tex0; // reference
 uniform sampler2D u_tex1; // target
 uniform int u_metric;     // 0 = perceptual (CIEDE2000), 1 = absolute RGB
@@ -172,8 +181,16 @@ vec3 turbo(float x) {
 }
 
 void main() {
-  vec4 ta = texture(u_tex0, v_uv);
-  vec4 tb = texture(u_tex1, v_uv);
+  vec2 ua = mapUV(u_uvm0);
+  vec2 ub = mapUV(u_uvm1);
+  if (!insideUV(ua, u_clip0) || !insideUV(ub, u_clip1)) {
+    // No data on one side (aligned crops don't cover the whole frame): hatch instead of a fake diff.
+    float stripe = step(6.0, mod(gl_FragCoord.x + gl_FragCoord.y, 12.0));
+    o = vec4(vec3(0.11 + 0.05 * stripe), 1.0);
+    return;
+  }
+  vec4 ta = fetch(u_tex0, ua, u_clip0);
+  vec4 tb = fetch(u_tex1, ub, u_clip1);
   vec3 a = composite(ta);
   vec3 b = composite(tb);
   float d;
