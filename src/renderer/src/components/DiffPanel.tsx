@@ -1,0 +1,64 @@
+import { useStore } from '../store'
+
+/** Floating controls + legend for the difference heatmap. */
+export function DiffPanel(): React.JSX.Element {
+  const diff = useStore((s) => s.diff)
+  const setDiff = useStore((s) => s.setDiff)
+  const scaleMax = diff.metric === 'perceptual' ? `ΔE ${(100 / diff.amp).toFixed(1)}` : `${Math.round(255 / diff.amp)} 级`
+
+  return (
+    <div className="diff-panel" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="seg">
+        <button className={diff.metric === 'perceptual' ? 'on' : ''} onClick={() => setDiff({ metric: 'perceptual' })}>
+          感知 ΔE2000
+        </button>
+        <button className={diff.metric === 'absolute' ? 'on' : ''} onClick={() => setDiff({ metric: 'absolute' })}>
+          绝对 RGB
+        </button>
+      </div>
+      <label>
+        <span>放大</span>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.001}
+          value={Math.log(diff.amp) / Math.log(100)}
+          onChange={(e) => setDiff({ amp: Math.round(Math.pow(100, Number(e.target.value)) * 10) / 10 })}
+        />
+        <output>{diff.amp.toFixed(1)}×</output>
+      </label>
+      <label>
+        <span>阈值</span>
+        <input
+          type="range"
+          min={0}
+          max={0.5}
+          step={0.005}
+          value={diff.threshold}
+          onChange={(e) => setDiff({ threshold: Number(e.target.value) })}
+        />
+        <output>{Math.round(diff.threshold * 100)}%</output>
+      </label>
+      <label>
+        <span>不透明度</span>
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.01}
+          value={diff.opacity}
+          onChange={(e) => setDiff({ opacity: Number(e.target.value) })}
+        />
+        <output>{Math.round(diff.opacity * 100)}%</output>
+      </label>
+      <div className="legend">
+        <div className="legend-bar" />
+        <div className="legend-labels">
+          <span>0</span>
+          <span>≥ {scaleMax}</span>
+        </div>
+      </div>
+    </div>
+  )
+}
