@@ -117,7 +117,9 @@ npm run dist:win     # Windows 安装包（nsis，x64；Windows on ARM 通过模
 
 两个 Mac 安装包分别打包对应架构的 ffmpeg：`dist:mac` 先打 arm64，再用 `scripts/fetch-ffmpeg.mjs` 换成 x64 的 ffmpeg 打 x64，最后恢复本机版本。
 
-产物在 `release/<版本号>/` 目录下。也可以在 GitHub Actions 里手动运行 **Release builds** 工作流，或者推送 `v*` 标签，自动在 macOS 和 Windows 上分别打包。
+产物在 `release/<版本号>/` 目录下。
+
+**发布新版本**：先把 `package.json` 的 `version` 改成新版本号，并写好 `.github/release-notes/v<版本号>.md`，合入 `main`。然后在 GitHub 的 Actions 页面运行 **Release builds**，分支选 `main`，在「release_tag」里填 `v<版本号>`。工作流会在 macOS 和 Windows 上打包，创建对应的标签，并发布附带安装包的 GitHub Release。release_tag 留空则只打包，安装包保存在这次运行的产物里。推送 `v*` 标签也会触发同样的发布流程。
 
 **代码签名（可选，未配置时生成未签名安装包）**
 
