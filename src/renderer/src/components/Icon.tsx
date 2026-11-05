@@ -48,6 +48,11 @@ import {
   ZoomOut,
   LayoutGrid,
   CircleCheck,
+  ChevronLeft,
+  ChevronUp,
+  ChevronRight,
+  Search,
+  Folders,
   type LucideIcon
 } from 'lucide-react'
 
@@ -101,7 +106,12 @@ const ICONS = {
   reset: RotateCcw,
   warn: TriangleAlert,
   spinner: LoaderCircle,
-  keyboard: Keyboard
+  keyboard: Keyboard,
+  left: ChevronLeft,
+  up: ChevronUp,
+  right: ChevronRight,
+  search: Search,
+  dataset: Folders
 } satisfies Record<string, LucideIcon>
 
 export type IconName = keyof typeof ICONS

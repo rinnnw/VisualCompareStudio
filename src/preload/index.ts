@@ -10,6 +10,9 @@ const api: VcsApi = {
   saveTemp: (data, name) => ipcRenderer.invoke('media:save-temp', data, name),
   downloadUrl: (url) => ipcRenderer.invoke('media:download', url),
   readHead: (path, maxBytes) => ipcRenderer.invoke('media:read-head', path, maxBytes),
+  pickFolders: () => ipcRenderer.invoke('dataset:pick'),
+  scanFolders: (folders) => ipcRenderer.invoke('dataset:scan', folders),
+  pathKinds: (paths) => ipcRenderer.invoke('fs:kinds', paths),
   onJobProgress: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, p: JobProgress): void => cb(p)
     ipcRenderer.on('job:progress', listener)

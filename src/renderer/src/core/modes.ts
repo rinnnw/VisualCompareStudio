@@ -17,7 +17,7 @@ export interface ModeInputs {
   blind?: { on: boolean; order: string[] }
 }
 
-export const activeTracks = (tracks: TrackMeta[]): TrackMeta[] => tracks.filter((t) => t.visible)
+export const activeTracks = (tracks: TrackMeta[]): TrackMeta[] => tracks.filter((t) => t.visible && !t.missing)
 
 /** Active tracks in display order (shuffled during a blind test). */
 export function displayOrder(s: Pick<ModeInputs, 'tracks' | 'blind'>): TrackMeta[] {

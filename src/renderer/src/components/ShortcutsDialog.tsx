@@ -46,6 +46,8 @@ const GROUPS: { title: string; items: [string[], string][] }[] = [
     title: '文件',
     items: [
       [[MOD, 'O'], '导入文件'],
+      [[MOD, 'Shift', 'D'], '导入文件夹（数据集）'],
+      [['[', ']'], '数据集：上一个 / 下一个样本'],
       [[MOD, 'V'], '粘贴图片、文件或网址'],
       [[MOD, 'S'], '保存项目'],
       [[MOD, 'Shift', 'O'], '打开项目'],

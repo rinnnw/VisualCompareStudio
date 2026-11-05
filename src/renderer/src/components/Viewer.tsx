@@ -37,6 +37,7 @@ export function Viewer({ onImport, onImportUrl }: { onImport: () => void; onImpo
   const inspectorOn = useStore((s) => s.inspectorOn)
 
   const tracks = useStore((s) => s.tracks)
+  const dataset = useStore((s) => s.dataset)
   const mode = useStore((s) => s.mode)
   const referenceId = useStore((s) => s.referenceId)
   const pair = useStore((s) => s.pair)
@@ -294,7 +295,7 @@ export function Viewer({ onImport, onImportUrl }: { onImport: () => void; onImpo
             transformFor={transformFor}
           />
         )}
-        {!hasTracks && <EmptyState onImport={onImport} onImportUrl={onImportUrl} hasHidden={tracks.length > 0} />}
+        {!hasTracks && !dataset && <EmptyState onImport={onImport} onImportUrl={onImportUrl} hasHidden={tracks.length > 0} />}
         {glError && <div className="viewer-error">无法初始化 WebGL2：{glError}</div>}
       </div>
       {display.channel !== 'rgb' && hasTracks && (

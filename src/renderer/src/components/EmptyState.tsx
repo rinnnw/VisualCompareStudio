@@ -1,5 +1,5 @@
 import { Icon, type IconName } from './Icon'
-import { importClipboard } from '../core/importing'
+import { importClipboard, importFolders } from '../core/importing'
 
 const MOD = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
@@ -39,6 +39,12 @@ export function EmptyState({ onImport, onImportUrl, hasHidden }: { onImport: () 
           <Icon name="link" />
           <span className="btn-text">从网址导入</span>
         </button>
+        {window.vcs && (
+          <button className="btn btn-label" onClick={() => void importFolders()} data-tip="每个文件夹一种方法，按文件名自动配对">
+            <Icon name="dataset" />
+            <span className="btn-text">导入数据集文件夹</span>
+          </button>
+        )}
       </div>
       <ul className="empty-tips">
         {TIPS.map((t) => (

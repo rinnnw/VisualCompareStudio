@@ -71,3 +71,40 @@ export async function importClipboard(data?: DataTransfer | null): Promise<boole
   if (!data) useStore.getState().showToast('剪贴板里没有图片、文件或网址')
   return false
 }
+
+/**
+ * Dataset import: scans the folders (one per method) and opens the confirmation dialog. A single
+ * folder without media but with sub-folders (e.g. results/ containing GT/, RCAN/, EDSR/) is
+ * expanded into its sub-folders.
+ */
+export async function importFolders(paths?: string[]): Promise<void> {
+  const vcs = window.vcs
+  const s = useStore.getState()
+  if (!vcs) {
+    s.showToast('数据集模式需要桌面版')
+    return
+  }
+  const folders = paths ?? (await vcs.pickFolders())
+  if (!folders.length) return
+  let scans = await vcs.scanFolders(folders)
+  if (scans.length === 1 && scans[0].files.length === 0 && scans[0].subfolders.length > 0) {
+    scans = (await vcs.scanFolders(scans[0].subfolders)).filter((f) => f.files.length > 0)
+  }
+  scans = scans.filter((f) => f.files.length > 0)
+  if (scans.length === 0) {
+    s.showToast('这些文件夹里没有找到图片或视频')
+    return
+  }
+  s.setDatasetDialog(scans.map(({ folder, name, files }) => ({ folder, name, files })))
+}
+
+/** Splits dropped paths into folders (→ dataset) and files (→ normal import). */
+export async function importDropped(files: File[]): Promise<void> {
+  const vcs = window.vcs
+  if (!vcs) return importFiles(files)
+  const paths = files.map((f) => vcs.getPathForFile(f))
+  const kinds = paths.some(Boolean) ? await vcs.pathKinds(paths.filter(Boolean)) : []
+  const dirs = new Set(kinds.filter((k) => k.directory).map((k) => k.path))
+  if (dirs.size) return importFolders([...dirs])
+  return importFiles(files)
+}

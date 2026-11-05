@@ -1,5 +1,7 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { isMediaFile } from '../shared/media-ext'
 import { ExportManager } from './export'
 import type { MediaService } from './media-service'
 import type { ExportStartOptions, PrepareOptions, ProjectFile } from '../shared/media-types'
@@ -58,6 +60,43 @@ export function registerIpc(media: MediaService, exporter: ExportManager): void 
   ipcMain.handle('export:frame', (_e, id: string, rgba: ArrayBuffer) => exporter.frame(id, rgba))
   ipcMain.handle('export:finish', (_e, id: string) => exporter.finish(id))
   ipcMain.handle('export:cancel', (_e, id: string) => exporter.cancel(id))
+
+  ipcMain.handle('dataset:pick', async (e) => {
+    const w = win(e)
+    const opts = { properties: ['openDirectory' as const, 'multiSelections' as const], title: '选择方法文件夹（每个方法一个文件夹，可多选）' }
+    const res = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
+    return res.canceled ? [] : res.filePaths
+  })
+
+  ipcMain.handle('dataset:scan', async (_e, folders: string[]) =>
+    Promise.all(
+      folders.map(async (folder) => {
+        const entries = await readdir(String(folder), { withFileTypes: true })
+        const subfolders = entries.filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => join(String(folder), d.name))
+        const files = await Promise.all(
+          entries
+            .filter((d) => d.isFile() && !d.name.startsWith('.') && isMediaFile(d.name))
+            .map(async (d) => {
+              const path = join(String(folder), d.name)
+              return { name: d.name, path, size: (await stat(path)).size }
+            })
+        )
+        return { folder: String(folder), name: basename(String(folder)), files, subfolders }
+      })
+    )
+  )
+
+  ipcMain.handle('fs:kinds', async (_e, paths: string[]) =>
+    Promise.all(
+      paths.map(async (p) => {
+        try {
+          return { path: String(p), directory: (await stat(String(p))).isDirectory() }
+        } catch {
+          return { path: String(p), directory: false }
+        }
+      })
+    )
+  )
 
   ipcMain.on('shell:show-item', (_e, path: string) => shell.showItemInFolder(String(path)))
 }

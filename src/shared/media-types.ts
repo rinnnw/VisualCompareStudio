@@ -91,6 +91,14 @@ export interface VcsApi {
   createProxy: (path: string) => Promise<PreparedMedia>
   /** Stores pasted / dropped data that has no file on disk, so it can be prepared and saved in projects. */
   saveTemp: (data: ArrayBuffer, name: string) => Promise<string>
+  /** Folder picker for dataset mode (one folder per method). */
+  pickFolders: () => Promise<string[]>
+  /** Lists the media files directly inside each folder. */
+  scanFolders: (
+    folders: string[]
+  ) => Promise<{ folder: string; name: string; files: { name: string; path: string; size: number }[]; subfolders: string[] }[]>
+  /** Which of the given paths are directories (for drag and drop). */
+  pathKinds: (paths: string[]) => Promise<{ path: string; directory: boolean }[]>
   /** First `maxBytes` of a file the user opened (for EXIF / ICC / PNG text metadata). */
   readHead: (path: string, maxBytes: number) => Promise<ArrayBuffer>
   /** Downloads an http(s) URL into the cache; resolves with the local path and a display name. */

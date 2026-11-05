@@ -113,11 +113,13 @@ const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ?
 export function Toolbar({
   onImport,
   onImportUrl,
+  onImportFolders,
   onExport,
   stageSize
 }: {
   onImport: () => void
   onImportUrl: () => void
+  onImportFolders: () => void
   onExport: () => void
   stageSize: () => { w: number; h: number }
 }): React.JSX.Element {
@@ -324,7 +326,9 @@ export function Toolbar({
           items={[
             { label: '选择文件…', icon: 'upload', hint: `${MOD}+O`, onClick: onImport },
             { label: '从剪贴板粘贴', icon: 'paste', hint: `${MOD}+V`, onClick: () => void importClipboard() },
-            { label: '从网址导入…', icon: 'link', onClick: onImportUrl }
+            { label: '从网址导入…', icon: 'link', onClick: onImportUrl },
+            { section: '数据集' },
+            { label: '导入文件夹（每个文件夹一种方法）…', icon: 'dataset', hint: `${MOD}+Shift+D`, onClick: onImportFolders, disabled: !window.vcs }
           ]}
         />
       </div>
