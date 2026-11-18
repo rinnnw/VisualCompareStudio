@@ -2,6 +2,7 @@ import exifr from 'exifr'
 import { fileRegistry } from './media'
 import { findGeneration, readPngText, type GenerationInfo } from './imagemeta'
 import type { TrackMeta } from './types'
+import { t as tr } from '../../../shared/i18n'
 
 const HEAD_BYTES = 4 << 20
 
@@ -59,13 +60,13 @@ export function trackInfo(t: TrackMeta): Promise<TrackInfo> {
         if (v !== undefined && v !== null && v !== '') camera.push([label, f(v as never)])
       }
       if (exif) {
-        add('相机', [exif['Make'], exif['Model']].filter(Boolean).join(' ') || undefined)
-        add('镜头', exif['LensModel'])
-        add('快门', exif['ExposureTime'], fmtExposure)
-        add('光圈', exif['FNumber'], (x: number) => `f/${x}`)
+        add(tr('exif.camera'), [exif['Make'], exif['Model']].filter(Boolean).join(' ') || undefined)
+        add(tr('exif.lens'), exif['LensModel'])
+        add(tr('exif.shutter'), exif['ExposureTime'], fmtExposure)
+        add(tr('exif.aperture'), exif['FNumber'], (x: number) => `f/${x}`)
         add('ISO', exif['ISO'])
-        add('焦距', exif['FocalLength'], (x: number) => `${x}mm`)
-        add('拍摄时间', exif['DateTimeOriginal'], (x: Date | string) => (x instanceof Date ? x.toLocaleString() : String(x)))
+        add(tr('exif.focal'), exif['FocalLength'], (x: number) => `${x}mm`)
+        add(tr('exif.taken'), exif['DateTimeOriginal'], (x: Date | string) => (x instanceof Date ? x.toLocaleString() : String(x)))
       }
       const icc = exif?.['ProfileDescription'] ?? exif?.['description']
       return {

@@ -8,6 +8,22 @@ import type { FigureSpec } from './core/figure'
 import type { ProjectFile, RecentProject } from '../../shared/media-types'
 import type { MetricResult } from './core/metrics'
 import { DEFAULT_VIEW } from './core/view'
+import { getLang, setLang as setI18nLang, t as tr, type Lang } from '../../shared/i18n'
+
+const LANG_KEY = 'vcs.lang'
+
+/** Saved choice, else the system language (already detected by the i18n module). */
+function initialLang(): Lang {
+  let saved: string | null = null
+  try {
+    saved = localStorage.getItem(LANG_KEY)
+  } catch {
+    // storage unavailable
+  }
+  const lang = saved === 'zh' || saved === 'en' ? saved : getLang()
+  setI18nLang(lang)
+  return lang
+}
 
 export const PLAYBACK_RATES = [0.1, 0.25, 0.5, 1, 1.5, 2, 4]
 
@@ -58,6 +74,9 @@ export interface AppState {
   /** Dataset metrics (computed over all samples and / or imported from CSV). */
   datasetMetrics: MetricsTable | null
   metricsTableOpen: boolean
+  /** UI language (follows the system until the user picks one). */
+  lang: Lang
+  setLanguage: (lang: Lang) => void
   /** Comparison figure settings (saved with the project). */
   figure: FigureSpec | null
   figureOpen: boolean
@@ -200,6 +219,17 @@ export const useStore = create<AppState>()((set, get) => ({
   metricsTableOpen: false,
   figure: null,
   figureOpen: false,
+  lang: initialLang(),
+  setLanguage: (lang) => {
+    try {
+      localStorage.setItem(LANG_KEY, lang)
+    } catch {
+      // private mode / blocked storage: the choice just isn't remembered
+    }
+    setI18nLang(lang)
+    window.vcs?.setLanguage(lang)
+    set({ lang })
+  },
   project: null,
   saveStatus: 'idle',
   relink: null,
@@ -227,7 +257,7 @@ export const useStore = create<AppState>()((set, get) => ({
         tracks,
         referenceId: s.referenceId ?? tracks[0]?.id ?? null,
         audioId: s.audioId ?? firstVideo?.id ?? null,
-        toast: incoming.length > added.length ? `最多支持 ${MAX_TRACKS} 路素材，多出的文件已忽略` : s.toast
+        toast: incoming.length > added.length ? tr('viewer.tooMany', { max: MAX_TRACKS }) : s.toast
       }
     }),
 

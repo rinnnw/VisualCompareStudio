@@ -1,59 +1,64 @@
 import { useEffect } from 'react'
 import { Icon } from './Icon'
 import { IconButton, Kbd } from './ui'
+import { t as tr } from '../../../shared/i18n'
 
 const MOD = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
-const GROUPS: { title: string; items: [string[], string][] }[] = [
+type K = Parameters<typeof tr>[0]
+/** Keys are shown as typed, except the few that are words (looked up as messages). */
+const k = (key: string): string => (key.startsWith('@') ? tr(`shortcuts.keys.${key.slice(1)}` as K) : key)
+
+const GROUPS: { title: 'play' | 'view' | 'analyze' | 'file'; items: [string[], K][] }[] = [
   {
-    title: '播放',
+    title: 'play',
     items: [
-      [['空格'], '播放 / 暂停'],
-      [['K'], '暂停'],
-      [['J', 'L'], '减速 / 加速'],
-      [['←', '→'], '上一帧 / 下一帧'],
-      [['Shift', '← →'], '后退 / 前进 1 秒'],
-      [['Home', 'End'], '开头 / 结尾'],
-      [['M'], '静音']
+      [['@space'], 'shortcuts.playPause'],
+      [['K'], 'shortcuts.pause'],
+      [['J', 'L'], 'shortcuts.speed'],
+      [['←', '→'], 'shortcuts.frames'],
+      [['Shift', '← →'], 'shortcuts.seconds'],
+      [['Home', 'End'], 'shortcuts.startEnd'],
+      [['M'], 'shortcuts.mute']
     ]
   },
   {
-    title: '查看',
+    title: 'view',
     items: [
-      [['G', 'S', 'V', 'D'], '网格 / 并排 / 滑块 / 差异'],
-      [['滚轮'], '同步缩放'],
-      [['拖动'], '同步平移'],
-      [['0'], '适应窗口'],
-      [['1'], '1:1 像素'],
-      [['+', '−'], '放大 / 缩小'],
-      [['双击'], '放大单格 / 返回'],
-      [[MOD, '点两格'], '这两路进入滑块对比'],
-      [['Esc'], '返回']
+      [['G', 'S', 'V', 'D'], 'shortcuts.modes'],
+      [['@wheel'], 'shortcuts.zoom'],
+      [['@drag'], 'shortcuts.pan'],
+      [['0'], 'shortcuts.fit'],
+      [['1'], 'shortcuts.oneToOne'],
+      [['+', '−'], 'shortcuts.zoomInOut'],
+      [['@dblclick'], 'shortcuts.maximize'],
+      [[MOD, '@twoCells'], 'shortcuts.pair'],
+      [['Esc'], 'shortcuts.back']
     ]
   },
   {
-    title: '分析',
+    title: 'analyze',
     items: [
-      [['P'], '取色（像素检查和放大镜）'],
-      [['C'], '切换通道 RGB → R → G → B → Alpha → 亮度'],
-      [['A'], '开关画面对齐'],
-      [['I'], '画质指标'],
-      [['N'], '文件信息'],
-      [['B'], '盲测：开始 → 揭晓 → 结束']
+      [['P'], 'shortcuts.inspect'],
+      [['C'], 'shortcuts.channels'],
+      [['A'], 'shortcuts.align'],
+      [['I'], 'shortcuts.metrics'],
+      [['N'], 'shortcuts.info'],
+      [['B'], 'shortcuts.blind']
     ]
   },
   {
-    title: '文件',
+    title: 'file',
     items: [
-      [[MOD, 'O'], '导入文件'],
-      [[MOD, 'Shift', 'D'], '导入文件夹（数据集）'],
-      [['[', ']'], '数据集：上一个 / 下一个样本'],
-      [[MOD, 'V'], '粘贴图片、文件或网址'],
-      [[MOD, 'S'], '保存项目（之后自动保存）'],
-      [[MOD, 'Shift', 'S'], '另存为'],
-      [[MOD, 'Shift', 'O'], '打开项目'],
-      [[MOD, 'E'], '导出'],
-      [['?'], '显示本页']
+      [[MOD, 'O'], 'shortcuts.importFiles'],
+      [[MOD, 'Shift', 'D'], 'shortcuts.importFolders'],
+      [['[', ']'], 'shortcuts.samples'],
+      [[MOD, 'V'], 'shortcuts.paste'],
+      [[MOD, 'S'], 'shortcuts.save'],
+      [[MOD, 'Shift', 'S'], 'shortcuts.saveAs'],
+      [[MOD, 'Shift', 'O'], 'shortcuts.openProject'],
+      [[MOD, 'E'], 'shortcuts.export'],
+      [['?'], 'shortcuts.help']
     ]
   }
 ]
@@ -71,25 +76,25 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }): React.JSX
   }, [onClose])
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal wide" role="dialog" aria-label="快捷键">
+      <div className="modal wide" role="dialog" aria-label={tr('shortcuts.title')}>
         <header className="modal-head">
           <Icon name="keyboard" />
-          <h3>快捷键</h3>
-          <IconButton icon="close" tip="关闭" kbd="Esc" onClick={onClose} />
+          <h3>{tr('shortcuts.title')}</h3>
+          <IconButton icon="close" tip={tr('common.close')} kbd="Esc" onClick={onClose} />
         </header>
         <div className="shortcut-grid">
           {GROUPS.map((g) => (
             <section key={g.title}>
-              <h4>{g.title}</h4>
+              <h4>{tr(`shortcuts.groups.${g.title}`)}</h4>
               <dl>
                 {g.items.map(([keys, desc]) => (
                   <div key={desc}>
                     <dt>
-                      {keys.map((k) => (
-                        <Kbd key={k}>{k}</Kbd>
+                      {keys.map((key) => (
+                        <Kbd key={key}>{k(key)}</Kbd>
                       ))}
                     </dt>
-                    <dd>{desc}</dd>
+                    <dd>{tr(desc)}</dd>
                   </div>
                 ))}
               </dl>

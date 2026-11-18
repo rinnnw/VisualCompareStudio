@@ -1,5 +1,6 @@
 import type { IqaRequest, IqaResponse } from './iqa.worker'
 import IqaWorker from './iqa.worker?worker&inline'
+import { t as tr } from '../../../../shared/i18n'
 
 /**
  * Main-thread side of the IQA worker (NIQE, LPIPS). One shared worker; callers group their
@@ -56,7 +57,7 @@ class IqaClient {
   }
 
   private loadAssets(): Promise<void> {
-    if (!this.lpipsAvailable) return Promise.reject(new Error('LPIPS 需要桌面版'))
+    if (!this.lpipsAvailable) return Promise.reject(new Error(tr('importing.lpipsDesktop')))
     this.assets ??= window.vcs!.iqaAssets().then(({ model, wasm }) => {
       this.w.postMessage({ type: 'assets', model, wasm } satisfies IqaRequest, [model, wasm])
     })

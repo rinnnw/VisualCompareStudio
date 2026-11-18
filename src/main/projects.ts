@@ -2,8 +2,9 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { access, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { OpenedProject, ProjectFile, RecentProject } from '../shared/media-types'
+import { t as tr } from '../shared/i18n'
 
-const PROJECT_FILTERS = [{ name: 'VisualCompare 项目', extensions: ['vcsproj'] }]
+const projectFilters = (): { name: string; extensions: string[] }[] => [{ name: tr('files.projectFilter'), extensions: ['vcsproj'] }]
 const MAX_RECENT = 12
 
 const userFile = (name: string): string => join(app.getPath('userData'), name)
@@ -40,9 +41,10 @@ async function touchRecent(path: string, project: ProjectFile): Promise<void> {
     path,
     name: basename(path).replace(/\.vcsproj$/i, ''),
     openedAt: new Date().toISOString(),
-    summary: project.dataset
-      ? `数据集 · ${project.dataset.methods.length} 种方法`
-      : `${project.tracks.length} 路素材`
+    // counts, so the start page can describe the project in the current language
+    methods: project.dataset?.methods.length,
+    tracks: project.tracks.length,
+    summary: project.dataset ? tr('project.recentDataset', { n: project.dataset.methods.length }) : tr('project.recentTracks', { n: project.tracks.length })
   }
   const list = [entry, ...(await loadRecent()).filter((r) => r.path !== path)].slice(0, MAX_RECENT)
   await writeAtomic(userFile('recent-projects.json'), JSON.stringify(list, null, 2))
@@ -93,7 +95,7 @@ async function resolvePaths(project: ProjectFile, file: string): Promise<{ proje
 
 async function readProject(path: string, remember = true): Promise<OpenedProject> {
   const raw = JSON.parse(await readFile(path, 'utf8')) as ProjectFile
-  if (raw?.app !== 'VisualCompareStudio') throw new Error('不是 VisualCompare 项目文件')
+  if (raw?.app !== 'VisualCompareStudio') throw new Error(tr('project.notProject'))
   const { project, missing } = await resolvePaths({ ...raw, tracks: raw.tracks ?? [] }, path)
   if (remember) await touchRecent(path, project)
   return { path, project, missing }
@@ -156,7 +158,7 @@ export function registerProjectIpc(): void {
     let target = path
     if (!target) {
       const w = win(e)
-      const opts = { defaultPath: suggestedName, filters: PROJECT_FILTERS }
+      const opts = { defaultPath: suggestedName, filters: projectFilters() }
       const res = w ? await dialog.showSaveDialog(w, opts) : await dialog.showSaveDialog(opts)
       if (res.canceled || !res.filePath) return null
       target = res.filePath
@@ -169,7 +171,7 @@ export function registerProjectIpc(): void {
 
   ipcMain.handle('project:open', async (e) => {
     const w = win(e)
-    const opts = { filters: PROJECT_FILTERS, properties: ['openFile' as const] }
+    const opts = { filters: projectFilters(), properties: ['openFile' as const] }
     const res = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
     if (res.canceled || !res.filePaths[0]) return null
     return readProject(res.filePaths[0])

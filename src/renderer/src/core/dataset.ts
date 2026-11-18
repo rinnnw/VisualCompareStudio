@@ -35,7 +35,7 @@ export interface Dataset {
   unmatched: Record<string, string[]>
 }
 
-const REFERENCE_NAMES = /^(gt|hr|hq|ground[\s_-]?truth|references?|ref|originals?|targets?|labels?|source|src|原图|参考)$/i
+const REFERENCE_NAMES = /^(gt|hr|hq|ground[\s_-]?truth|references?|ref|originals?|targets?|labels?|source|src|原图|参考)$/i // i18n-ok: matches folder names in either language
 
 export const stem = (name: string): string => name.replace(/\.[^.]+$/, '')
 

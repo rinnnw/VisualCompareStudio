@@ -9,6 +9,7 @@ import { sourceSize } from '../gl/renderer'
 import type { SequentialDecoder } from './exact'
 import { isBlindHidden, masterFps, timelineDuration, useStore, type AppState } from '../store'
 import type { TrackMeta } from './types'
+import { t as tr } from '../../../shared/i18n'
 
 export interface ExportSize {
   w: number
@@ -40,8 +41,8 @@ export function exportSizes(stage: { w: number; h: number }): { id: string; labe
   const dpr = window.devicePixelRatio || 1
   const native = nativeLayout(useStore.getState(), stage)
   return [
-    ...(native ? [{ id: 'native', label: `原始分辨率（${native.size.w}×${native.size.h}）`, size: native.size }] : []),
-    { id: 'window', label: `当前窗口（${even(stage.w * dpr)}×${even(stage.h * dpr)}）`, size: { w: even(stage.w * dpr), h: even(stage.h * dpr) } },
+    ...(native ? [{ id: 'native', label: tr('exporter.nativeSize', { w: native.size.w, h: native.size.h }), size: native.size }] : []),
+    { id: 'window', label: tr('exporter.windowSize', { w: even(stage.w * dpr), h: even(stage.h * dpr) }), size: { w: even(stage.w * dpr), h: even(stage.h * dpr) } },
     { id: '720', label: '1280×720', size: { w: 1280, h: 720 } },
     { id: '1080', label: '1920×1080', size: { w: 1920, h: 1080 } },
     { id: '2160', label: '3840×2160', size: { w: 3840, h: 2160 } }
@@ -146,8 +147,8 @@ export async function exportScreenshot(withLabels: boolean, native = false, stag
     }
   }
   const blob = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), 'image/png'))
-  const name = `对比截图-${stamp()}.png`
-  if (window.vcs) return window.vcs.saveFile(await blob.arrayBuffer(), name, [{ name: 'PNG 图片', extensions: ['png'] }])
+  const name = tr('files.screenshotName', { stamp: stamp() })
+  if (window.vcs) return window.vcs.saveFile(await blob.arrayBuffer(), name, [{ name: tr('files.pngImage'), extensions: ['png'] }])
   download(blob, name)
   return name
 }
@@ -215,7 +216,7 @@ export interface VideoExportOptions {
 /** Renders the comparison frame by frame (exactly decoded) and encodes it with ffmpeg. */
 export async function exportVideo(opts: VideoExportOptions): Promise<string | null> {
   const vcs = window.vcs
-  if (!vcs) throw new Error('导出视频需要桌面版')
+  if (!vcs) throw new Error(tr('files.videoDesktop'))
   useStore.getState().setPlaying(false)
   const s = opts.native ? { ...useStore.getState(), ...opts.native.state, time: useStore.getState().time } : useStore.getState()
   const fps = masterFps(s)
@@ -227,7 +228,7 @@ export async function exportVideo(opts: VideoExportOptions): Promise<string | nu
     width: w,
     height: h,
     fps,
-    suggestedName: `对比-${stamp()}.mp4`,
+    suggestedName: tr('files.videoName', { stamp: stamp() }),
     audio: audioTrack && !s.muted ? { path: audioTrack.path!, offset: audioTrack.offset } : null
   })
   if (!started) return null

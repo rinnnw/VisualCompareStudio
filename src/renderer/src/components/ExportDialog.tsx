@@ -3,6 +3,7 @@ import { exportScreenshot, exportSizes, exportVideo, nativeLayout } from '../cor
 import { masterFps, timelineDuration, useStore } from '../store'
 import { Icon } from './Icon'
 import { IconButton } from './ui'
+import { t as tr } from '../../../shared/i18n'
 
 type Kind = 'video' | 'image'
 
@@ -26,7 +27,7 @@ export function ExportDialog({ onClose, stageSize }: { onClose: () => void; stag
     try {
       if (kind === 'image') {
         const path = await exportScreenshot(labels, shotNative, stageSize())
-        if (path) useStore.getState().showToast(`截图已保存：${path}`)
+        if (path) useStore.getState().showToast(tr('exporter.screenshotSaved', { path }))
         onClose()
         return
       }
@@ -43,7 +44,7 @@ export function ExportDialog({ onClose, stageSize }: { onClose: () => void; stag
         onProgress: (done, total) => setProgress({ done, total })
       })
       if (path) {
-        useStore.getState().showToast(`视频已导出：${path}`)
+        useStore.getState().showToast(tr('exporter.videoSaved', { path }))
         window.vcs?.showItemInFolder(path)
       }
       onClose()
@@ -55,25 +56,25 @@ export function ExportDialog({ onClose, stageSize }: { onClose: () => void; stag
 
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !progress && onClose()}>
-      <div className="modal" role="dialog" aria-label="导出" data-testid="export-dialog">
+      <div className="modal" role="dialog" aria-label={tr('exporter.title')} data-testid="export-dialog">
         <header className="modal-head">
           <Icon name="download" />
-          <h3>导出</h3>
-          {!progress && <IconButton icon="close" tip="关闭" kbd="Esc" onClick={onClose} />}
+          <h3>{tr('exporter.title')}</h3>
+          {!progress && <IconButton icon="close" tip={tr('common.close')} kbd="Esc" onClick={onClose} />}
         </header>
         <div className="seg full">
           <button className={`seg-btn${kind === 'video' ? ' on' : ''}`} onClick={() => setKind('video')} disabled={!hasVideo || !isElectron || !!progress}
-            data-tip={!isElectron ? '导出视频需要桌面版' : !hasVideo ? '没有视频' : undefined}>
-            视频 MP4
+            data-tip={!isElectron ? tr('exporter.videoDesktop') : !hasVideo ? tr('exporter.noVideo') : undefined}>
+            {tr('exporter.video')}
           </button>
           <button className={`seg-btn${kind === 'image' ? ' on' : ''}`} onClick={() => setKind('image')} disabled={!!progress}>
-            截图 PNG
+            {tr('exporter.screenshot')}
           </button>
         </div>
         {kind === 'video' ? (
           <>
             <label className="row">
-              <span>分辨率</span>
+              <span>{tr('exporter.resolution')}</span>
               <select value={sizeId} onChange={(e) => setSizeId(e.target.value)} disabled={!!progress}>
                 {sizes.map((x) => (
                   <option key={x.id} value={x.id}>
@@ -83,30 +84,30 @@ export function ExportDialog({ onClose, stageSize }: { onClose: () => void; stag
               </select>
             </label>
             <p className="note">
-              按当前对比模式和布局逐帧渲染，共 {frames} 帧 · {fps} fps · H.264。每一帧都从原始文件精确解码；
-              {s.audioId && !s.muted ? '包含当前选中轨道的声音。' : '不含声音。'}
+              {tr('exporter.videoNote', { frames, fps })}
+              {s.audioId && !s.muted ? tr('exporter.withAudio') : tr('exporter.noAudio')}
             </p>
           </>
         ) : (
           <>
             <div className="seg full">
               <button className={`seg-btn${!shotNative ? ' on' : ''}`} onClick={() => setShotNative(false)}>
-                当前画面
+                {tr('exporter.currentView')}
               </button>
               <button className={`seg-btn${shotNative ? ' on' : ''}`} onClick={() => setShotNative(true)} data-testid="shot-native">
-                原始分辨率
+                {tr('exporter.native')}
               </button>
             </div>
             <p className="note">
               {shotNative
-                ? `按当前布局拼接完整图像，每格按最大素材的原始尺寸 1:1 输出（${sizes.find((x) => x.id === 'native')?.label.replace(/^原始分辨率/, '') ?? ''}），不受缩放和窗口大小影响。`
-                : '保存查看器当前看到的画面（屏幕分辨率，包含当前的缩放和平移）。'}
+                ? tr('exporter.nativeNote', { size: ((n) => (n ? `${n.size.w}×${n.size.h}` : ''))(sizes.find((x) => x.id === 'native')) })
+                : tr('exporter.viewNote')}
             </p>
           </>
         )}
         <label className="row check">
           <input type="checkbox" className="switch" checked={labels} onChange={(e) => setLabels(e.target.checked)} disabled={!!progress} />
-          <span>画面上显示轨道标签和文件名</span>
+          <span>{tr('exporter.labels')}</span>
         </label>
         {progress && (
           <div className="progress">
@@ -121,18 +122,22 @@ export function ExportDialog({ onClose, stageSize }: { onClose: () => void; stag
         {error && (
           <div className="notice danger">
             <Icon name="warn" size={15} />
-            <span>导出失败：{error}</span>
+            <span>{tr('exporter.failed', { error })}</span>
           </div>
         )}
         <div className="actions">
           {progress ? (
-            <button className="btn btn-label" onClick={() => abortRef.current?.abort()}>取消</button>
+            <button className="btn btn-label" onClick={() => abortRef.current?.abort()}>
+              {tr('common.cancel')}
+            </button>
           ) : (
             <>
-              <button className="btn btn-label" onClick={onClose}>取消</button>
+              <button className="btn btn-label" onClick={onClose}>
+              {tr('common.cancel')}
+            </button>
               <button className="btn btn-label primary" onClick={() => void start()} data-testid="export-start">
                 <Icon name="download" />
-                <span className="btn-text">导出</span>
+                <span className="btn-text">{tr('exporter.export')}</span>
               </button>
             </>
           )}

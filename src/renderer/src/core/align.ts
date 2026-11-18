@@ -9,6 +9,7 @@
 // a gain/offset photometric model → NCC score of the result.
 
 import { type Affine } from './alignmath'
+import { t as tr } from '../../../shared/i18n'
 
 export interface Gray {
   w: number
@@ -598,11 +599,11 @@ export function estimateAlignment(ref: Gray, tgt: Gray, opts: AlignOptions = {})
   const tb = contentBounds(tgt)
   const ka = detect(ref, rb)
   const kb = detect(tgt, tb)
-  if (ka.length < 8 || kb.length < 8) return fail('画面纹理太少，找不到足够的特征点')
+  if (ka.length < 8 || kb.length < 8) return fail(tr('alignErrors.fewFeatures'))
   const matches = matchKeypoints(ka, kb)
   const threshold = Math.max(2.5, 0.006 * Math.max(tgt.w, tgt.h))
   const r = ransacSimilarity(matches, rotation, threshold)
-  if (!r || r.inliers.length < 6) return fail('两张图的内容对应不上', { matches: matches.length, inliers: r?.inliers.length ?? 0 })
+  if (!r || r.inliers.length < 6) return fail(tr('alignErrors.noMatch'), { matches: matches.length, inliers: r?.inliers.length ?? 0 })
   const refined = refine(ref, tgt, rb, tb, r.sim, rotation)
   // keep the refined estimate only if it didn't wander off
   const [cx, cy] = applySim(r.sim, ref.w / 2, ref.h / 2)
@@ -618,6 +619,6 @@ export function estimateAlignment(ref: Gray, tgt: Gray, opts: AlignOptions = {})
     inliers: r.inliers.length,
     clip: [tb.x0 / tgt.w, tb.y0 / tgt.h, tb.x1 / tgt.w, tb.y1 / tgt.h]
   }
-  if (refined.ncc < 0.3) return { ...result, ok: false, reason: '对齐后相似度太低，结果不可靠' }
+  if (refined.ncc < 0.3) return { ...result, ok: false, reason: tr('alignErrors.lowSimilarity') }
   return result
 }

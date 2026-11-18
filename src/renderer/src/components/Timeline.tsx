@@ -4,6 +4,7 @@ import { masterFps, timelineDuration, useStore } from '../store'
 import { formatRulerTime, snapOffset, tickStep } from '../core/timeline'
 import type { TrackMeta } from '../core/types'
 import { Icon } from './Icon'
+import { t as tr } from '../../../shared/i18n'
 
 const ROW_H = 28
 const RULER_H = 22
@@ -82,7 +83,7 @@ export function Timeline(): React.JSX.Element | null {
     const anchors = e.shiftKey ? [] : [0, useStore.getState().time, ...others.flatMap((t) => [t.offset, t.offset + t.duration])]
     const offset = snapOffset(raw, drag.duration, fps, anchors, pps)
     s.setTrackOffset(drag.id, offset)
-    setHint(`偏移 ${offset >= 0 ? '+' : ''}${offset.toFixed(3)}s（${Math.round(offset * fps)} 帧）`)
+    setHint(tr('timeline.offset', { sign: offset >= 0 ? '+' : '', s: offset.toFixed(3), frames: Math.round(offset * fps) }))
   }
 
   const onPointerUp = (): void => {
@@ -100,9 +101,9 @@ export function Timeline(): React.JSX.Element | null {
     <section className="timeline" style={{ height: Math.min(RULER_H + ROW_H * rows.length + 1, 190) }} data-testid="timeline">
       <div className="tl-heads">
         <div className="tl-head-ruler">
-          <span>时间轴</span>
+          <span>{tr('timeline.title')}</span>
           {zoom > 1 && (
-            <button className="tl-zoom" onClick={() => setZoom(1)} data-tip="适应宽度">
+            <button className="tl-zoom" onClick={() => setZoom(1)} data-tip={tr('timeline.fitWidth')}>
               {zoom.toFixed(1)}×
             </button>
           )}
@@ -112,9 +113,9 @@ export function Timeline(): React.JSX.Element | null {
             <span className="badge" style={{ background: blind ? 'var(--blind)' : t.color }}>
               {blind ? '?' : t.label}
             </span>
-            <span className="tl-name">{blind ? '盲测中' : t.name}</span>
+            <span className="tl-name">{blind ? tr('timeline.blind') : t.name}</span>
             {t.kind === 'video' && t.offset > 0 && (
-              <button className="tl-offset" data-tip="偏移归零" onClick={() => s.setTrackOffset(t.id, 0)}>
+              <button className="tl-offset" data-tip={tr('timeline.resetOffset')} onClick={() => s.setTrackOffset(t.id, 0)}>
                 +{t.offset.toFixed(2)}s
                 <Icon name="close" size={11} />
               </button>
@@ -150,14 +151,14 @@ export function Timeline(): React.JSX.Element | null {
                     backgroundImage: t.thumbnail && !blind ? `url(${t.thumbnail})` : undefined
                   }}
                   onPointerDown={(e) => onPointerDown(e, t)}
-                  data-tip="拖动调整这一路的起点（按住 Shift 只吸附到帧）"
+                  data-tip={tr('timeline.dragTip')}
                   data-testid="tl-clip"
                 >
                   <span>{blind ? '' : t.name}</span>
                 </div>
               ) : (
                 <div className="tl-still" style={{ left: PAD, width: Math.max(4, span * pps) }}>
-                  <span>静态图片</span>
+                  <span>{tr('timeline.stillImage')}</span>
                 </div>
               )}
             </div>

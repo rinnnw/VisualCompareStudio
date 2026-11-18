@@ -10,14 +10,11 @@ import { formatDuration } from '../core/time'
 import { sourceSize } from '../gl/renderer'
 import { IconButton } from './ui'
 import type { TrackMeta } from '../core/types'
+import { t as tr } from '../../../shared/i18n'
 
-const PLAN: Record<string, string> = {
-  browser: '浏览器直接打开',
-  direct: '原文件',
-  remux: '重封装（像素不变）',
-  transcode: '转码为近无损 H.264',
-  convert: '无损转换为 PNG'
-}
+const PLANS = ['browser', 'direct', 'remux', 'transcode', 'convert'] as const
+const planText = (plan: string): string =>
+  (PLANS as readonly string[]).includes(plan) ? tr(`info.plan.${plan as (typeof PLANS)[number]}`) : plan
 
 /** "MP4 · H264", or just "PNG" when container and codec say the same thing. */
 function formatName(t: TrackMeta): string {
@@ -25,7 +22,7 @@ function formatName(t: TrackMeta): string {
     .filter((x): x is string => !!x && x !== 'image')
     .map((x) => x.toUpperCase())
   const unique = parts.filter((x, i) => parts.indexOf(x) === i && !(i > 0 && parts[0].startsWith(x)))
-  return unique.join(' · ') || (t.kind === 'video' ? '视频' : '图片')
+  return unique.join(' · ') || (t.kind === 'video' ? tr('info.video') : tr('info.image'))
 }
 
 const bytes = (b: number): string => (b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`)
@@ -44,9 +41,9 @@ function HistogramView({ h }: { h: Histogram }): React.JSX.Element {
         <path d={histogramPath(h.l, max, H)} fill="none" stroke="#fff" strokeWidth="0.8" strokeOpacity="0.8" vectorEffect="non-scaling-stroke" />
       </svg>
       <div className="histo-stats">
-        <span>平均亮度 {h.meanLuma.toFixed(0)}</span>
-        <span className={h.clippedLow > 0.01 ? 'warn' : ''}>暗部裁切 {(h.clippedLow * 100).toFixed(1)}%</span>
-        <span className={h.clippedHigh > 0.01 ? 'warn' : ''}>高光裁切 {(h.clippedHigh * 100).toFixed(1)}%</span>
+        <span>{tr('info.meanLuma', { v: h.meanLuma.toFixed(0) })}</span>
+        <span className={h.clippedLow > 0.01 ? 'warn' : ''}>{tr('info.clippedLow', { v: (h.clippedLow * 100).toFixed(1) })}</span>
+        <span className={h.clippedHigh > 0.01 ? 'warn' : ''}>{tr('info.clippedHigh', { v: (h.clippedHigh * 100).toFixed(1) })}</span>
       </div>
     </div>
   )
@@ -75,14 +72,14 @@ function Card({
   const rows: [string, string][] = hidden
     ? []
     : [
-        ['格式', formatName(t)],
-        ['尺寸', `${t.width} × ${t.height}`],
-        ['文件', bytes(t.sizeBytes)],
-        ...(t.source.bitDepth > 8 ? ([['位深', `${t.source.bitDepth} bit / 通道`]] as [string, string][]) : []),
-        ...(t.kind === 'video' ? ([['时长', `${formatDuration(t.duration)} · ${t.fps} fps`]] as [string, string][]) : []),
-        ['色彩', info?.iccProfile ?? t.source.colorSpace?.toUpperCase() ?? (t.kind === 'image' ? 'sRGB（未嵌入配置文件）' : '未标注')],
-        ['处理', PLAN[t.source.plan] ?? t.source.plan],
-        ...(info?.software ? ([['软件', info.software]] as [string, string][]) : []),
+        [tr('info.format'), formatName(t)],
+        [tr('info.size'), `${t.width} × ${t.height}`],
+        [tr('info.file'), bytes(t.sizeBytes)],
+        ...(t.source.bitDepth > 8 ? ([[tr('info.depth'), tr('info.depthValue', { n: t.source.bitDepth })]] as [string, string][]) : []),
+        ...(t.kind === 'video' ? ([[tr('info.duration'), `${formatDuration(t.duration)} · ${t.fps} fps`]] as [string, string][]) : []),
+        [tr('info.color'), info?.iccProfile ?? t.source.colorSpace?.toUpperCase() ?? (t.kind === 'image' ? tr('info.srgbNoProfile') : tr('info.untagged'))],
+        [tr('info.processing'), planText(t.source.plan)],
+        ...(info?.software ? ([[tr('info.software'), info.software]] as [string, string][]) : []),
         ...(info?.camera ?? [])
       ]
   return (
@@ -92,9 +89,9 @@ function Card({
           {tag}
         </span>
         <span className="info-name" title={hidden ? '' : (t.path ?? t.name)}>
-          {hidden ? '（盲测中，已隐藏）' : t.name}
+          {hidden ? tr('info.hiddenBlind') : t.name}
         </span>
-        {isRef && !hidden && <span className="ref-tag">参考</span>}
+        {isRef && !hidden && <span className="ref-tag">{tr('common.reference')}</span>}
       </header>
       {rows.length > 0 && (
         <dl>
@@ -109,18 +106,18 @@ function Card({
       {!hidden && g && (
         <div className="gen">
           <div className="gen-head">
-            <strong>生成参数</strong>
+            <strong>{tr('info.generation')}</strong>
             <span>{g.source}</span>
-            <IconButton icon="copy" tip="复制原始参数" onClick={() => void navigator.clipboard.writeText(g.raw)} />
+            <IconButton icon="copy" tip={tr('info.copyRaw')} onClick={() => void navigator.clipboard.writeText(g.raw)} />
           </div>
           {g.prompt && (
-            <p className={`gen-prompt${expanded ? ' open' : ''}`} onClick={() => setExpanded(!expanded)} title="点击展开 / 收起">
+            <p className={`gen-prompt${expanded ? ' open' : ''}`} onClick={() => setExpanded(!expanded)} title={tr('info.expand')}>
               {g.prompt}
             </p>
           )}
           {g.negative && (
             <p className="gen-neg">
-              <span>反向：</span>
+              <span>{tr('info.negative')}</span>
               {g.negative}
             </p>
           )}
@@ -129,7 +126,7 @@ function Card({
               {g.settings.map(([k, v]) => {
                 const differs = !isRef && refSettings.size > 0 && refSettings.get(k) !== v
                 return (
-                  <span key={k} className={differs ? 'differs' : ''} title={differs ? `参考：${refSettings.get(k) ?? '无'}` : ''}>
+                  <span key={k} className={differs ? 'differs' : ''} title={differs ? tr('info.refValue', { v: refSettings.get(k) ?? tr('info.none') }) : ''}>
                     <b>{k}</b> {v}
                   </span>
                 )
@@ -138,7 +135,7 @@ function Card({
           )}
         </div>
       )}
-      {hist ? <HistogramView h={hist} /> : <div className="histo-empty">直方图计算中…</div>}
+      {hist ? <HistogramView h={hist} /> : <div className="histo-empty">{tr('info.histogramPending')}</div>}
     </section>
   )
 }
@@ -189,9 +186,9 @@ export function InfoPanel(): React.JSX.Element | null {
   return (
     <aside className="info-panel" data-testid="info-panel">
       <div className="panel-head">
-        <h2>文件信息</h2>
+        <h2>{tr('info.title')}</h2>
         <span className="grow" />
-        <IconButton icon="close" tip="关闭" kbd="N" onClick={() => useStore.getState().setInfoOpen(false)} />
+        <IconButton icon="close" tip={tr('common.close')} kbd="N" onClick={() => useStore.getState().setInfoOpen(false)} />
       </div>
       <div className="info-list">
         {order.map((t) => (
@@ -206,7 +203,7 @@ export function InfoPanel(): React.JSX.Element | null {
             isRef={t.id === ref}
           />
         ))}
-        {order.length === 0 && <p className="note">没有显示中的素材。</p>}
+        {order.length === 0 && <p className="note">{tr('info.noTracks')}</p>}
       </div>
     </aside>
   )

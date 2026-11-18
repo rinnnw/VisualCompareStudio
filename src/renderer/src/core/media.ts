@@ -6,6 +6,7 @@ import { estimateFps } from './time'
 import { ExactDecoder } from './exact'
 import { fileSource, urlSource, type ByteSource } from './source'
 import { forgetInfo } from './info'
+import { t as tr } from '../../../shared/i18n'
 
 export type MediaElement = HTMLVideoElement | HTMLImageElement
 
@@ -202,7 +203,7 @@ async function loadViaElectron(path: string): Promise<Loaded> {
 
 async function loadViaBrowser(file: File): Promise<Loaded> {
   const kind = detectKind(file)
-  if (!kind) throw new Error('不支持的文件类型')
+  if (!kind) throw new Error(tr('importing.unsupported'))
   const url = URL.createObjectURL(file)
   try {
     const el = kind === 'video' ? await loadVideo(url) : await loadImage(url)
@@ -217,9 +218,9 @@ async function loadViaBrowser(file: File): Promise<Loaded> {
 function describeError(input: SourceInput, e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e)
   if (msg === 'decode' || msg === 'no video')
-    return `${input.name}：无法解码${window.vcs ? '' : '（桌面版会用 ffmpeg 自动转码，网页版只支持浏览器能播放的格式）'}`
-  if (msg === 'timeout') return `${input.name}：加载超时`
-  return `${input.name}：${msg}`
+    return tr(window.vcs ? 'importing.cannotDecode' : 'importing.cannotDecodeWeb', { name: input.name })
+  if (msg === 'timeout') return tr('importing.timeout', { name: input.name })
+  return tr('importing.error', { name: input.name, msg })
 }
 
 /** Loads files into media elements / decoders and returns their metadata (labels assigned after `existing`). */
@@ -241,7 +242,7 @@ export async function loadMedia(input: SourceInput): Promise<LoadedMedia> {
   let l: Loaded
   if (path && window.vcs) l = await loadViaElectron(path)
   else if (input.file) l = await loadViaBrowser(input.file)
-  else throw new Error('找不到文件')
+  else throw new Error(tr('importing.notFound'))
 
   const width = l.el instanceof HTMLVideoElement ? l.el.videoWidth : l.el.naturalWidth
   const height = l.el instanceof HTMLVideoElement ? l.el.videoHeight : l.el.naturalHeight
@@ -356,7 +357,7 @@ export function disposeMedia(id: string): void {
 export function pastedName(file: File, index: number): string {
   const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '')
   const ext = /\.[^.]+$/.exec(file.name)?.[0] ?? `.${file.type.split('/')[1] ?? 'png'}`
-  return !file.name || /^image\.(png|jpe?g|webp|gif)$/i.test(file.name) ? `粘贴-${stamp}${index ? `-${index + 1}` : ''}${ext}` : file.name
+  return !file.name || /^image\.(png|jpe?g|webp|gif)$/i.test(file.name) ? `${tr('files.pasted', { stamp })}${index ? `-${index + 1}` : ''}${ext}` : file.name
 }
 
 /** Downloads a URL (Electron: main process, no CORS limits; web: fetch, needs CORS) into a source. */

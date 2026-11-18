@@ -21,6 +21,7 @@ import { SampleBar } from './components/SampleBar'
 import { DatasetMetricsDialog } from './components/DatasetMetricsDialog'
 import { FigureComposer } from './components/FigureComposer'
 import { initProjects, openProject, saveProject } from './core/project'
+import { t as tr } from '../../shared/i18n'
 
 const isTyping = (el: EventTarget | null): boolean =>
   el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') &&
@@ -160,7 +161,7 @@ export function App(): React.JSX.Element {
           case 'A':
             if (Object.keys(s.alignments).length === 0) return false
             s.setAlignOn(!s.alignOn)
-            s.showToast(s.alignOn ? '已关闭对齐（按 A 恢复）' : '已应用对齐')
+            s.showToast(s.alignOn ? tr('viewer.alignOff') : tr('viewer.alignOn'))
             return true
           case 'p':
           case 'P':
@@ -226,10 +227,18 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [openPicker, stageSize])
 
+  // Language: the whole UI below re-mounts (keyed) so every label is read again.
+  const lang = useStore((s) => s.lang)
+  useEffect(() => {
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
+    window.vcs?.setLanguage(lang)
+  }, [lang])
+
   const hasFiles = (e: React.DragEvent): boolean => Array.from(e.dataTransfer.types).includes('Files')
 
   return (
     <div
+      key={lang}
       className="app"
       onDragEnter={(e) => {
         if (!hasFiles(e)) return
@@ -275,7 +284,7 @@ export function App(): React.JSX.Element {
           e.target.value = ''
         }}
       />
-      {dragging && <div className="drop-overlay">松开以导入</div>}
+      {dragging && <div className="drop-overlay">{tr('viewer.dropToImport')}</div>}
       {datasetDialog && <DatasetDialog scans={datasetDialog} />}
       {metricsTableOpen && <DatasetMetricsDialog />}
       {figureOpen && <FigureComposer />}

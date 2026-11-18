@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { formatTimecode, frameIndex, stepFrame } from '../core/time'
 import { Icon } from './Icon'
 import { IconButton } from './ui'
+import { t as tr } from '../../../shared/i18n'
 
 export function Transport(): React.JSX.Element {
   const { time, playing, rate, loop, muted, duration, fps, exactState } = useStore(
@@ -29,7 +30,7 @@ export function Transport(): React.JSX.Element {
     return (
       <footer className="transport idle">
         <Icon name="image" size={15} />
-        <span>只有图片：没有时间轴。导入视频后可以同步播放和逐帧对比。</span>
+        <span>{tr('transport.imagesOnly')}</span>
       </footer>
     )
   }
@@ -37,13 +38,13 @@ export function Transport(): React.JSX.Element {
   return (
     <footer className="transport">
       <div className="t-buttons">
-        <IconButton icon="start" tip="开头" kbd="Home" onClick={() => s.seek(0)} />
-        <IconButton icon="prev" tip="上一帧" kbd="←" onClick={() => step(-1)} />
-        <button className="play-btn" onClick={s.togglePlay} data-tip={playing ? '暂停' : '播放'} data-kbd="空格" data-testid="play" aria-label={playing ? '暂停' : '播放'}>
+        <IconButton icon="start" tip={tr('transport.start')} kbd="Home" onClick={() => s.seek(0)} />
+        <IconButton icon="prev" tip={tr('transport.prevFrame')} kbd="←" onClick={() => step(-1)} />
+        <button className="play-btn" onClick={s.togglePlay} data-tip={playing ? tr('transport.pause') : tr('transport.play')} data-kbd={tr('transport.space')} data-testid="play" aria-label={playing ? tr('transport.pause') : tr('transport.play')}>
           <Icon name={playing ? 'pause' : 'play'} size={18} />
         </button>
-        <IconButton icon="next" tip="下一帧" kbd="→" onClick={() => step(1)} />
-        <IconButton icon="end" tip="结尾" kbd="End" onClick={() => s.seek(duration)} />
+        <IconButton icon="next" tip={tr('transport.nextFrame')} kbd="→" onClick={() => step(1)} />
+        <IconButton icon="end" tip={tr('transport.end')} kbd="End" onClick={() => s.seek(duration)} />
       </div>
 
       <div className="t-time" data-testid="timecode">
@@ -53,11 +54,11 @@ export function Transport(): React.JSX.Element {
         {exactState !== 'none' && (
           <span
             className={`exact ${exactState}`}
-            data-tip={exactState === 'exact' ? '当前画面是逐帧精确解码的结果' : '正在解码精确帧…'}
+            data-tip={exactState === 'exact' ? tr('transport.exactTip') : tr('transport.decodingTip')}
             data-testid="exact-state"
           >
             {exactState === 'exact' ? <Icon name="checkCircle" size={12} /> : <Icon name="spinner" size={12} className="spin" />}
-            {exactState === 'exact' ? '帧精确' : '解码中'}
+            {exactState === 'exact' ? tr('transport.exact') : tr('transport.decoding')}
           </span>
         )}
       </div>
@@ -71,11 +72,11 @@ export function Transport(): React.JSX.Element {
         value={time}
         onChange={(e) => s.seek(Number(e.target.value))}
         style={{ ['--p' as string]: `${duration ? (time / duration) * 100 : 0}%` }}
-        aria-label="时间轴"
+        aria-label={tr('transport.timeline')}
       />
 
-      <label className="select rate" data-tip="播放速度" data-kbd="J / L">
-        <select value={rate} onChange={(e) => s.setRate(Number(e.target.value))} aria-label="播放速度">
+      <label className="select rate" data-tip={tr('transport.speed')} data-kbd="J / L">
+        <select value={rate} onChange={(e) => s.setRate(Number(e.target.value))} aria-label={tr('transport.speed')}>
           {PLAYBACK_RATES.map((r) => (
             <option key={r} value={r}>
               {r}×
@@ -85,8 +86,8 @@ export function Transport(): React.JSX.Element {
         <Icon name="chevron" size={13} />
       </label>
 
-      <IconButton icon="loop" tip={loop ? '循环播放：开' : '循环播放：关'} active={loop} onClick={s.toggleLoop} />
-      <IconButton icon={muted ? 'mute' : 'volume'} tip={muted ? '取消静音' : '静音'} kbd="M" onClick={s.toggleMute} />
+      <IconButton icon="loop" tip={loop ? tr('transport.loopOn') : tr('transport.loopOff')} active={loop} onClick={s.toggleLoop} />
+      <IconButton icon={muted ? 'mute' : 'volume'} tip={muted ? tr('transport.unmute') : tr('transport.mute')} kbd="M" onClick={s.toggleMute} />
     </footer>
   )
 }

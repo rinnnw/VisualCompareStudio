@@ -4,6 +4,7 @@ import { activeTracks, effectiveReference } from './modes'
 import { analysisSize, currentSource, grabPixels } from './pixels'
 import { sourceSize } from '../gl/renderer'
 import { useStore } from '../store'
+import { t as tr } from '../../../shared/i18n'
 
 const ANALYSIS_LONG_SIDE = 1024
 
@@ -50,7 +51,7 @@ export async function autoAlign(ids?: string[]): Promise<void> {
   for (const id of targets) {
     const tgt = frameData(id)
     if (!tgt) {
-      useStore.getState().setAlignStatus(id, { state: 'failed', reason: '读取画面失败' })
+      useStore.getState().setAlignStatus(id, { state: 'failed', reason: tr('alignErrors.readFailed') })
       continue
     }
     const jobId = nextJob++
@@ -73,7 +74,7 @@ export async function autoAlign(ids?: string[]): Promise<void> {
       })
       st.setAlignStatus(id, null)
     } else {
-      st.setAlignStatus(id, { state: 'failed', reason: res.result.reason ?? '对齐失败' })
+      st.setAlignStatus(id, { state: 'failed', reason: res.result.reason ?? tr('alignErrors.failed') })
     }
   }
   useStore.getState().setAlignOn(true)

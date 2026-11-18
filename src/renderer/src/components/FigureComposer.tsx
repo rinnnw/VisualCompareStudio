@@ -8,6 +8,7 @@ import { currentSource } from '../core/pixels'
 import { displayOrder, effectiveReference } from '../core/modes'
 import { Icon } from './Icon'
 import { IconButton } from './ui'
+import { t as tr } from '../../../shared/i18n'
 
 const basename = (p: string): string => p.split(/[\\/]/).pop() ?? p
 const stripExt = (n: string): string => n.replace(/\.[^.]+$/, '')
@@ -60,7 +61,7 @@ function useModel(): Model | null {
     const results = s.metrics?.results ?? {}
     const iq = s.iqa
     return {
-      samples: [{ key: QUICK, name: '当前画面' }],
+      samples: [{ key: QUICK, name: tr('figure.currentView') }],
       methods: order.map((t) => ({ id: t.id, name: stripExt(t.name), color: t.color })),
       reference: ref,
       load: async (_sample, id) => {
@@ -119,7 +120,7 @@ function useSources(model: Model | null, spec: FigureSpec | null): { get: (s: st
 async function saveBinary(data: ArrayBuffer, name: string, label: string, ext: string): Promise<void> {
   if (window.vcs) {
     const path = await window.vcs.saveFile(data, name, [{ name: label, extensions: [ext] }])
-    if (path) useStore.getState().showToast(`已导出：${path}`)
+    if (path) useStore.getState().showToast(tr('figure.exported', { path }))
     return
   }
   const a = document.createElement('a')
@@ -290,7 +291,7 @@ export function FigureComposer(): React.JSX.Element | null {
       if (kind === 'png') {
         const c = renderFigureCanvas(layout, spec, sources.get, pngScale)
         const blob = await c.convertToBlob({ type: 'image/png' })
-        await saveBinary(await blob.arrayBuffer(), `${base}.png`, 'PNG 图片', 'png')
+        await saveBinary(await blob.arrayBuffer(), `${base}.png`, tr('figure.pngFiles'), 'png')
       } else if (kind === 'svg') {
         const svg = await figureSvg(layout, spec, sources.get)
         await saveBinary(new TextEncoder().encode(svg).buffer as ArrayBuffer, `${base}.svg`, 'SVG', 'svg')
@@ -302,7 +303,7 @@ export function FigureComposer(): React.JSX.Element | null {
         await saveBinary(await figurePptx(layout, spec, sources.get), `${base}.pptx`, 'PowerPoint', 'pptx')
       }
     } catch (e) {
-      useStore.getState().showToast(`导出失败：${e instanceof Error ? e.message : e}`)
+      useStore.getState().showToast(tr('figure.failed', { error: e instanceof Error ? e.message : String(e) }))
     } finally {
       setBusy(null)
     }
@@ -324,26 +325,26 @@ export function FigureComposer(): React.JSX.Element | null {
   const roiCount = spec.samples.reduce((n, s) => n + (spec.rois[s]?.length ?? 0), 0)
 
   return (
-    <div className="figure-composer" role="dialog" aria-label="对比图" data-testid="figure">
+    <div className="figure-composer" role="dialog" aria-label={tr('figure.title')} data-testid="figure">
       <header className="fc-head">
         <Icon name="image" />
-        <h3>对比图</h3>
+        <h3>{tr('figure.title')}</h3>
         <span className="fc-size">
-          {layout.width} × {layout.height} px{sources.loading ? ` · 加载中 ${sources.loading}` : ''}
+          {layout.width} × {layout.height} px{sources.loading ? tr('figure.loading', { n: sources.loading }) : ''}
         </span>
         <span className="grow" />
-        <IconButton icon="close" tip="关闭" kbd="Esc" onClick={close} />
+        <IconButton icon="close" tip={tr('common.close')} kbd="Esc" onClick={close} />
       </header>
       <div className="fc-body">
         <aside className="fc-side">
           {model.samples.length > 1 && (
             <section>
               <h4>
-                样本 <small>{spec.samples.length} 个</small>
+                {tr('figure.samples')} <small>{tr('figure.count', { n: spec.samples.length })}</small>
               </h4>
               <label className="search sm">
                 <Icon name="search" size={13} />
-                <input value={sampleFilter} onChange={(e) => setSampleFilter(e.target.value)} placeholder="搜索" spellCheck={false} />
+                <input value={sampleFilter} onChange={(e) => setSampleFilter(e.target.value)} placeholder={tr('figure.search')} spellCheck={false} />
               </label>
               <ul className="fc-list samples-pick" data-testid="fig-samples">
                 {filtered.slice(0, 300).map((s) => (
@@ -358,7 +359,7 @@ export function FigureComposer(): React.JSX.Element | null {
                         }}
                       />
                       <span>{s.name}</span>
-                      {s.key === model.currentSample && <small>当前</small>}
+                      {s.key === model.currentSample && <small>{tr('figure.current')}</small>}
                     </label>
                   </li>
                 ))}
@@ -366,7 +367,7 @@ export function FigureComposer(): React.JSX.Element | null {
             </section>
           )}
           <section>
-            <h4>方法</h4>
+            <h4>{tr('figure.methods')}</h4>
             <ul className="fc-list" data-testid="fig-methods">
               {methodOrder.map((id) => {
                 const m = model.methods.find((x) => x.id === id)!
@@ -380,8 +381,8 @@ export function FigureComposer(): React.JSX.Element | null {
                     </label>
                     {on && (
                       <span className="fc-order">
-                        <IconButton icon="up" tip="前移" className="xs" onClick={() => moveMethod(id, -1)} />
-                        <IconButton icon="chevron" tip="后移" className="xs" onClick={() => moveMethod(id, 1)} />
+                        <IconButton icon="up" tip={tr('figure.earlier')} className="xs" onClick={() => moveMethod(id, -1)} />
+                        <IconButton icon="chevron" tip={tr('figure.later')} className="xs" onClick={() => moveMethod(id, 1)} />
                       </span>
                     )}
                   </li>
@@ -390,34 +391,48 @@ export function FigureComposer(): React.JSX.Element | null {
             </ul>
           </section>
           <section>
-            <h4>布局</h4>
+            <h4>{tr('figure.layout')}</h4>
             <div className="fc-row">
               <div className="seg full">
                 <button className={`seg-btn${!spec.transpose ? ' on' : ''}`} onClick={() => set({ transpose: false })}>
-                  行 = 样本
+                  {tr('figure.rowsSamples')}
                 </button>
                 <button className={`seg-btn${spec.transpose ? ' on' : ''}`} onClick={() => set({ transpose: true })} data-testid="fig-transpose">
-                  行 = 方法
+                  {tr('figure.rowsMethods')}
                 </button>
               </div>
             </div>
-            <NumberRow label={spec.transpose ? '行高' : '列宽'} value={spec.cellSize} min={64} max={2048} step={16} unit="px" onChange={(v) => set({ cellSize: v })} />
-            <NumberRow label="间距" value={spec.gap} min={0} max={64} unit="px" onChange={(v) => set({ gap: v })} />
-            <NumberRow label="边距" value={spec.padding} min={0} max={128} unit="px" onChange={(v) => set({ padding: v })} />
-            <SelectRow label="背景" value={spec.background} options={[['white', '白色'], ['transparent', '透明']]} onChange={(v) => set({ background: v })} />
+            <NumberRow label={spec.transpose ? tr('figure.rowHeight') : tr('figure.colWidth')} value={spec.cellSize} min={64} max={2048} step={16} unit="px" onChange={(v) => set({ cellSize: v })} />
+            <NumberRow label={tr('figure.gap')} value={spec.gap} min={0} max={64} unit="px" onChange={(v) => set({ gap: v })} />
+            <NumberRow label={tr('figure.padding')} value={spec.padding} min={0} max={128} unit="px" onChange={(v) => set({ padding: v })} />
+            <SelectRow label={tr('figure.background')} value={spec.background} options={[['white', tr('figure.white')], ['transparent', tr('figure.transparent')]]} onChange={(v) => set({ background: v })} />
           </section>
           <section>
-            <h4>文字</h4>
-            <SelectRow label="方法名" value={spec.methodLabels} options={[['caption', '每张图下面'], ['header', '表头（只写一次）'], ['none', '不显示']]} onChange={(v) => set({ methodLabels: v })} />
+            <h4>{tr('figure.text')}</h4>
+            <SelectRow
+              label={tr('figure.methodLabels')}
+              value={spec.methodLabels}
+              options={[
+                ['caption', tr('figure.underEach')],
+                ['header', tr('figure.header')],
+                ['none', tr('common.none')]
+              ]} onChange={(v) => set({ methodLabels: v })} />
             {model.samples.length > 1 && (
-              <SelectRow label="样本名" value={spec.sampleLabels} options={[['none', '不显示'], ['name', '文件名'], ['letter', '(a) (b) (c)']]} onChange={(v) => set({ sampleLabels: v })} />
+              <SelectRow
+                label={tr('figure.sampleLabels')}
+                value={spec.sampleLabels}
+                options={[
+                  ['none', tr('common.none')],
+                  ['name', tr('figure.fileName')],
+                  ['letter', '(a) (b) (c)']
+                ]} onChange={(v) => set({ sampleLabels: v })} />
             )}
-            <SelectRow label="字体" value={spec.font} options={[['serif', 'Times（衬线）'], ['sans', 'Arial（无衬线）']]} onChange={(v) => set({ font: v })} />
-            <NumberRow label="字号" value={spec.fontSize} min={8} max={96} unit="px" onChange={(v) => set({ fontSize: v })} />
+            <SelectRow label={tr('figure.font')} value={spec.font} options={[['serif', tr('figure.serif')], ['sans', tr('figure.sans')]]} onChange={(v) => set({ font: v })} />
+            <NumberRow label={tr('figure.fontSize')} value={spec.fontSize} min={8} max={96} unit="px" onChange={(v) => set({ fontSize: v })} />
           </section>
           <section>
             <h4>
-              指标 <small>{model.metricDefs.length ? '按顺序显示在图下' : ''}</small>
+              {tr('figure.metrics')} <small>{model.metricDefs.length ? tr('figure.metricsOrder') : ''}</small>
             </h4>
             {model.metricDefs.length ? (
               <>
@@ -434,21 +449,34 @@ export function FigureComposer(): React.JSX.Element | null {
                     </label>
                   ))}
                 </div>
-                <SelectRow label="最好" value={spec.highlight} options={[['color', '红色最好，蓝色第二'], ['bold', '加粗'], ['none', '不标注']]} onChange={(v) => set({ highlight: v })} />
+                <SelectRow
+                  label={tr('figure.best')}
+                  value={spec.highlight}
+                  options={[
+                    ['color', tr('figure.redBlue')],
+                    ['bold', tr('figure.bold')],
+                    ['none', tr('figure.noHighlight')]
+                  ]} onChange={(v) => set({ highlight: v })} />
               </>
             ) : (
-              <p className="note">{useStore.getState().dataset ? '先在「数据集指标」里计算或导入 CSV。' : '打开画质指标面板（I）后可显示指标。'}</p>
+              <p className="note">{useStore.getState().dataset ? tr('figure.needDatasetMetrics') : tr('figure.needPanel')}</p>
             )}
           </section>
           <section>
             <h4>
-              局部放大 <small>{roiCount ? `${roiCount} 个` : ''}</small>
+              {tr('figure.zoom')} <small>{roiCount ? tr('figure.count', { n: roiCount }) : ''}</small>
             </h4>
-            <p className="note">在右侧预览的图上拖动框选，拖动已有的框可以移动。每行最多 4 个。</p>
-            <SelectRow label="位置" value={spec.roiLayout} options={[['below', '放在图下面'], ['inset', '放在图的角上']]} onChange={(v) => set({ roiLayout: v })} />
-            {spec.roiLayout === 'inset' && <NumberRow label="大小" value={Math.round(spec.insetScale * 100)} min={15} max={80} unit="%" onChange={(v) => set({ insetScale: v / 100 })} />}
-            <NumberRow label="线宽" value={spec.roiLineWidth} min={1} max={12} unit="px" onChange={(v) => set({ roiLineWidth: v })} />
-            <SelectRow label="插值" value={spec.zoomSmoothing ? 'smooth' : 'nearest'} options={[['nearest', '最近邻（看清像素）'], ['smooth', '平滑']]} onChange={(v) => set({ zoomSmoothing: v === 'smooth' })} />
+            <p className="note">{tr('figure.zoomHint')}</p>
+            <SelectRow label={tr('figure.position')} value={spec.roiLayout} options={[['below', tr('figure.below')], ['inset', tr('figure.inset')]]} onChange={(v) => set({ roiLayout: v })} />
+            {spec.roiLayout === 'inset' && <NumberRow label={tr('figure.size')} value={Math.round(spec.insetScale * 100)} min={15} max={80} unit="%" onChange={(v) => set({ insetScale: v / 100 })} />}
+            <NumberRow label={tr('figure.lineWidth')} value={spec.roiLineWidth} min={1} max={12} unit="px" onChange={(v) => set({ roiLineWidth: v })} />
+            <SelectRow
+              label={tr('figure.interpolation')}
+              value={spec.zoomSmoothing ? 'smooth' : 'nearest'}
+              options={[
+                ['nearest', tr('figure.nearest')],
+                ['smooth', tr('figure.smooth')]
+              ]} onChange={(v) => set({ zoomSmoothing: v === 'smooth' })} />
             {spec.samples.map((s) =>
               (spec.rois[s] ?? []).length ? (
                 <div key={s} className="fc-rois">
@@ -456,7 +484,7 @@ export function FigureComposer(): React.JSX.Element | null {
                   {(spec.rois[s] ?? []).map((r, i) => (
                     <span key={i} className="fc-roi" style={{ borderColor: r.color }}>
                       <input type="color" value={r.color} onChange={(e) => set({ rois: { ...spec.rois, [s]: spec.rois[s].map((x, k) => (k === i ? { ...x, color: e.target.value } : x)) } })} />
-                      <button onClick={() => set({ rois: { ...spec.rois, [s]: spec.rois[s].filter((_, k) => k !== i) } })} data-tip="删除这个框">
+                      <button onClick={() => set({ rois: { ...spec.rois, [s]: spec.rois[s].filter((_, k) => k !== i) } })} data-tip={tr('figure.deleteBox')}>
                         <Icon name="close" size={12} />
                       </button>
                     </span>
@@ -465,9 +493,9 @@ export function FigureComposer(): React.JSX.Element | null {
                     <button
                       className="btn btn-label xs-label"
                       onClick={() => set({ rois: Object.fromEntries(spec.samples.map((k) => [k, spec.rois[s].map((r) => ({ ...r }))])) })}
-                      data-tip="把这一行的框复制到其他所有行（同一位置）"
+                      data-tip={tr('figure.copyToRowsTip')}
                     >
-                      应用到所有行
+                      {tr('figure.copyToRows')}
                     </button>
                   )}
                 </div>
@@ -488,9 +516,9 @@ export function FigureComposer(): React.JSX.Element | null {
         </div>
       </div>
       <footer className="fc-foot">
-        <span className="note">PNG 适合直接用；SVG / PDF 的文字是矢量（PDF 内嵌字体，可直接放进 LaTeX）；PPTX 每张图、每个框、每段文字都是独立对象，可以自己再排。</span>
+        <span className="note">{tr('figure.formatsNote')}</span>
         <span className="grow" />
-        <label className="select sm" data-tip="PNG 的像素倍数">
+        <label className="select sm" data-tip={tr('figure.pngScale')}>
           <select value={pngScale} onChange={(e) => setPngScale(Number(e.target.value))}>
             {[1, 2, 3, 4].map((k) => (
               <option key={k} value={k}>
@@ -506,7 +534,7 @@ export function FigureComposer(): React.JSX.Element | null {
             className={`btn btn-label${k === 'png' ? ' primary' : ''}`}
             disabled={!!busy || sources.loading > 0 || (k === 'pdf' && !window.vcs)}
             onClick={() => void exportAs(k)}
-            data-tip={k === 'pdf' && !window.vcs ? 'PDF 需要桌面版' : undefined}
+            data-tip={k === 'pdf' && !window.vcs ? tr('figure.pdfDesktop') : undefined}
             data-testid={`fig-${k}`}
           >
             <Icon name={busy === k ? 'spinner' : 'download'} className={busy === k ? 'spin' : undefined} />

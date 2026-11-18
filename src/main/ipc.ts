@@ -7,12 +7,17 @@ import { ExportManager } from './export'
 import type { MediaService } from './media-service'
 import type { ExportStartOptions, PrepareOptions } from '../shared/media-types'
 import { registerProjectIpc } from './projects'
+import { t as tr } from '../shared/i18n'
+import { setLang } from '../shared/i18n'
 
 export function registerIpc(media: MediaService, exporter: ExportManager): void {
   const win = (e: Electron.IpcMainInvokeEvent): BrowserWindow | undefined =>
     BrowserWindow.fromWebContents(e.sender) ?? undefined
 
   registerProjectIpc()
+  ipcMain.on('app:set-language', (_e, lang: unknown) => {
+    if (lang === 'zh' || lang === 'en') setLang(lang)
+  })
 
   // Figure → PDF: Chromium prints the figure's SVG (vector text with embedded fonts, any script).
   ipcMain.handle('figure:pdf', async (_e, svg: string, width: number, height: number) => {
@@ -79,7 +84,7 @@ export function registerIpc(media: MediaService, exporter: ExportManager): void 
 
   ipcMain.handle('export:start', async (e, opts: ExportStartOptions) => {
     const w = win(e)
-    const dlg = { defaultPath: opts.suggestedName, filters: [{ name: 'MP4 视频', extensions: ['mp4'] }] }
+    const dlg = { defaultPath: opts.suggestedName, filters: [{ name: tr('files.mp4Video'), extensions: ['mp4'] }] }
     const res = w ? await dialog.showSaveDialog(w, dlg) : await dialog.showSaveDialog(dlg)
     if (res.canceled || !res.filePath) return null
     return { exportId: exporter.start(opts, res.filePath), path: res.filePath }
@@ -90,7 +95,7 @@ export function registerIpc(media: MediaService, exporter: ExportManager): void 
 
   ipcMain.handle('dataset:pick', async (e) => {
     const w = win(e)
-    const opts = { properties: ['openDirectory' as const, 'multiSelections' as const], title: '选择方法文件夹（每个方法一个文件夹，可多选）' }
+    const opts = { properties: ['openDirectory' as const, 'multiSelections' as const], title: tr('files.pickFolders') }
     const res = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
     return res.canceled ? [] : res.filePaths
   })

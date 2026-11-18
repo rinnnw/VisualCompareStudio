@@ -8,6 +8,7 @@ import { deltaE2000, srgbToLab } from '../core/color'
 import { sourceSize } from '../gl/renderer'
 import type { SceneCell } from '../core/scene'
 import type { Rect, TrackMeta } from '../core/types'
+import { t as tr } from '../../../shared/i18n'
 
 const R = 5 // loupe radius in source pixels → 11×11
 const LOUPE = 132
@@ -160,14 +161,14 @@ export function Inspector({
           <thead>
             <tr>
               <th />
-              <th>坐标</th>
+              <th>{tr('inspector.position')}</th>
               <th />
               <th>R</th>
               <th>G</th>
               <th>B</th>
               {showAlpha && <th>A</th>}
               <th>HEX</th>
-              <th title="与参考像素的 CIEDE2000 色差">ΔE</th>
+              <th title={tr('inspector.deltaETip')}>ΔE</th>
             </tr>
           </thead>
           <tbody>
@@ -193,7 +194,7 @@ export function Inspector({
                   <td>{b}</td>
                   {showAlpha && <td>{a}</td>}
                   <td className="hex">{toHex(r, g, b)}</td>
-                  <td className={de === null ? 'ref' : de < 1 ? 'good' : de < 3 ? 'ok' : 'bad'}>{de === null ? (t.id === refId ? '参考' : '') : de.toFixed(2)}</td>
+                  <td className={de === null ? 'ref' : de < 1 ? 'good' : de < 3 ? 'ok' : 'bad'}>{de === null ? (t.id === refId ? tr('common.reference') : '') : de.toFixed(2)}</td>
                 </tr>
               )
             })}

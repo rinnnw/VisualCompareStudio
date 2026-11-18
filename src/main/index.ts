@@ -4,6 +4,7 @@ import { MediaService, registerMediaScheme } from './media-service'
 import { ExportManager } from './export'
 import { registerIpc } from './ipc'
 import { captureOpenRequests, handleSecondInstance } from './projects'
+import { langForLocale, setLang } from '../shared/i18n'
 
 // Without a usable GPU (VMs, Remote Desktop, blocklisted drivers) Chromium no longer falls back
 // to software WebGL on its own, and the viewer needs WebGL2. The app only runs its own bundled
@@ -75,6 +76,8 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   void app.whenReady().then(async () => {
+    // until the window says otherwise (the user's saved choice), follow the system language
+    setLang(langForLocale(app.getLocale()))
     const media = new MediaService((p) => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('job:progress', p)
     })
