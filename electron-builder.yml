@@ -6,6 +6,9 @@ directories:
 files:
   - out/**
   - package.json
+  # onnxruntime-node ships binaries for every platform (~250 MB); keep only this build's
+  - '!node_modules/onnxruntime-node/bin/**'
+  - node_modules/onnxruntime-node/bin/napi-v6/${platform}/${arch}/**
 # LPIPS model and the onnxruntime WebAssembly runtime, read by the main process (src/main/ipc.ts).
 extraResources:
   - from: resources/models
@@ -13,9 +16,12 @@ extraResources:
   - from: node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm
     to: models/ort-wasm-simd-threaded.wasm
 # ffmpeg is spawned as a separate process, so it must live outside the asar archive.
+# Native libraries can't be loaded from inside it either.
 asarUnpack:
   - node_modules/ffmpeg-static/ffmpeg
   - node_modules/ffmpeg-static/ffmpeg.exe
+  # native LPIPS: the .node binding loads its onnxruntime library from the same folder
+  - node_modules/onnxruntime-node/bin/**
 # No spaces: GitHub release assets and shell scripts handle these names cleanly.
 artifactName: VisualCompareStudio-${version}-${os}-${arch}.${ext}
 # Installers are uploaded as CI artifacts; nothing is published automatically.

@@ -12,6 +12,14 @@ class IqaClient {
   private nextJob = 1
   private generation = 0
   private assets: Promise<void> | null = null
+  /**
+   * Native LPIPS (utility process). If it fails before ever working (it can't load), the
+   * WebAssembly copy in the worker takes over for good; a later failure only reroutes that request.
+   */
+  private native = true
+  private nativeWorked = false
+  private nativeBusy = 0
+  private nativeWaiting: (() => void)[] = []
 
   /** LPIPS needs the model file, which only the desktop app ships. */
   get lpipsAvailable(): boolean {
@@ -35,6 +43,8 @@ class IqaClient {
   /** Starts a new generation, dropping work still queued from earlier ones. */
   newGeneration(): number {
     this.generation++
+    // native requests still waiting for a slot see the new generation and drop themselves
+    for (const wake of this.nativeWaiting.splice(0)) wake()
     this.w.postMessage({ type: 'cancel', generation: this.generation } satisfies IqaRequest)
     return this.generation
   }
@@ -52,8 +62,41 @@ class IqaClient {
   }
 
   async lpips(a: Uint8ClampedArray<ArrayBuffer>, b: Uint8ClampedArray<ArrayBuffer>, w: number, h: number, generation = this.generation): Promise<number> {
+    if (this.native && window.vcs?.lpips) {
+      try {
+        const v = await this.nativeLpips(a, b, w, h, generation)
+        this.nativeWorked = true
+        return v
+      } catch (e) {
+        if (e instanceof Error && e.message === 'cancelled') throw e
+        console.warn('Native LPIPS failed, using WebAssembly:', e)
+        if (!this.nativeWorked) this.native = false
+      }
+    }
     await this.loadAssets()
     return this.send({ type: 'lpips', job: this.nextJob++, generation, a: a.buffer, b: b.buffer, w, h }, [a.buffer, b.buffer])
+  }
+
+  /**
+   * At most two requests at the main process (one computing, one being copied over); the rest
+   * wait here, so a new generation can drop them before they are sent.
+   */
+  private async nativeLpips(a: Uint8ClampedArray<ArrayBuffer>, b: Uint8ClampedArray<ArrayBuffer>, w: number, h: number, generation: number): Promise<number> {
+    while (this.nativeBusy >= 2) {
+      await new Promise<void>((wake) => this.nativeWaiting.push(wake))
+      if (generation < this.generation) {
+        this.nativeWaiting.shift()?.()
+        throw new Error('cancelled')
+      }
+    }
+    if (generation < this.generation) throw new Error('cancelled')
+    this.nativeBusy++
+    try {
+      return await window.vcs!.lpips(a.buffer, b.buffer, w, h)
+    } finally {
+      this.nativeBusy--
+      this.nativeWaiting.shift()?.()
+    }
   }
 
   private loadAssets(): Promise<void> {

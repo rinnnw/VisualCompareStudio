@@ -1,29 +1,16 @@
 /**
  * LPIPS (Zhang et al., "The Unreasonable Effectiveness of Deep Features as a Perceptual Metric",
  * 2018), AlexNet backbone with the v0.1 linear layers — the configuration most papers report
- * (`lpips.LPIPS(net='alex')`). The network runs in onnxruntime-web (WebAssembly); the model
- * (resources/models/lpips_alex_v0.1.onnx) was exported from the official package and checked
- * against it. Lower is better.
+ * (`lpips.LPIPS(net='alex')`). The model (resources/models/lpips_alex_v0.1.onnx) was exported
+ * from the official package and checked against it. Lower is better.
+ *
+ * The desktop app normally runs it natively (src/main/lpips-process.ts, many times faster); this
+ * WebAssembly version is the fallback when the native runtime can't load.
  */
 import type { InferenceSession, Tensor } from 'onnxruntime-web'
+import { LPIPS_MIN_SIDE, toLpipsInput } from '../../../../shared/lpipsInput'
 
 type Ort = typeof import('onnxruntime-web')
-
-/** RGBA 8-bit → float32 NCHW in [−1, 1], the network's input. */
-export function toLpipsInput(rgba: ArrayLike<number>, w: number, h: number): Float32Array {
-  const n = w * h
-  const out = new Float32Array(3 * n)
-  for (let p = 0, i = 0; p < n; p++, i += 4) {
-    // lpips.im2tensor: x / 127.5 − 1 (== load as [0,1] then ×2 − 1)
-    out[p] = rgba[i] / 127.5 - 1
-    out[n + p] = rgba[i + 1] / 127.5 - 1
-    out[2 * n + p] = rgba[i + 2] / 127.5 - 1
-  }
-  return out
-}
-
-/** The smallest input the AlexNet trunk accepts (five conv / pool stages). */
-export const LPIPS_MIN_SIDE = 32
 
 export class Lpips {
   private constructor(

@@ -225,7 +225,7 @@ export const metrics = {
   coverageTip: ['参与比较的画面比例（对齐后两路都有画面的区域）', 'Share of the picture compared (where both tracks have content after alignment)'],
   coverage: ['区域', 'Area'],
   more: ['更多指标', 'More metrics'],
-  lpipsCost: ['学习型感知指标，每路约 0.3 秒 / 百万像素', 'Learned perceptual metric, about 0.3 s per megapixel per track'],
+  lpipsCost: ['学习型感知指标，用全部 CPU 核心计算，4 核约 0.15 秒 / 百万像素', 'Learned perceptual metric, computed on every CPU core: about 0.15 s per megapixel on 4 cores'],
   lpipsDesktop: ['LPIPS 需要桌面版', 'LPIPS needs the desktop app'],
   niqeHint: ['无参考指标，图片至少 96×96', 'No-reference metric; images need at least 96×96 pixels'],
   datasetTip: ['对所有样本计算并汇总', 'Compute over all samples and summarise'],

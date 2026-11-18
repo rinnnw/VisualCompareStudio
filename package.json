@@ -1,7 +1,7 @@
 {
   "name": "visual-compare-studio",
   "productName": "VisualCompare Studio",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Cross-platform desktop app for comparing N images / videos side by side, in a grid, with a slider or as a perceptual difference heatmap.",
   "main": "./out/main/index.js",
   "license": "MIT",
@@ -20,7 +20,8 @@
   },
   "dependencies": {
     "ffmpeg-static": "^5.3.0",
-    "heic-convert": "^2.1.0"
+    "heic-convert": "^2.1.0",
+    "onnxruntime-node": "^1.23.2"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",
