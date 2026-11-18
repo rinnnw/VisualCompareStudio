@@ -50,14 +50,17 @@ function useMetricsRunner(): Status {
         setStatus('playing')
         return
       }
-      if (s.exactState === 'pending') {
+      // Ask the frame manager directly: the store's exactState is refreshed by the viewer's render
+      // loop, so right after a seek it can still say "exact" for the previous position.
+      const exact = exactFrames.allExact(s)
+      if (exact === 'pending') {
         setStatus('waiting')
         return
       }
       const key = [
         s.time.toFixed(5),
         ref,
-        s.exactState,
+        exact,
         `${s.iqaOn.lpips}${s.iqaOn.niqe}`,
         // path: dataset samples swap files under the same track ids
         ...order.map((t) => `${t.id}@${t.path ?? t.name}@${t.offset}:${activeAlignment(s, t.id)?.join(',') ?? ''}`)
@@ -70,6 +73,13 @@ function useMetricsRunner(): Status {
     }
     const run = (ref: string, ids: string[]): void => {
       const s = useStore.getState()
+      // The playhead may have moved again since this was scheduled: wait for those exact frames
+      // (their arrival calls check() again) instead of measuring the <video> elements.
+      if (exactFrames.allExact(s) === 'pending') {
+        keyRef.current = ''
+        setStatus('waiting')
+        return
+      }
       const refTrack = s.tracks.find((t) => t.id === ref)
       const refSrc = currentSource(ref)
       if (!refTrack || !refSrc) return
@@ -297,6 +307,17 @@ export function MetricsPanel(): React.JSX.Element | null {
           <input type="checkbox" checked={cols.niqe} onChange={(e) => useStore.setState({ iqaOn: { ...s.iqaOn, niqe: e.target.checked } })} data-testid="iqa-niqe" />
           NIQE
         </label>
+        {s.tracks.some((t) => t.visible && !t.missing && t.kind === 'video') && (
+          <button
+            className="btn btn-label sm mp-all"
+            onClick={() => useStore.setState({ videoMetricsOpen: true })}
+            data-tip={tr('videoMetrics.openTip')}
+            data-testid="open-video-metrics"
+          >
+            <Icon name="chart" size={14} />
+            <span className="btn-text">{tr('videoMetrics.open')}</span>
+          </button>
+        )}
         {s.dataset && (
           <button className="btn btn-label sm mp-all" onClick={() => useStore.setState({ metricsTableOpen: true })} data-tip={tr('metrics.datasetTip')}>
             <Icon name="chart" size={14} />

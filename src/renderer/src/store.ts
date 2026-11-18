@@ -5,6 +5,7 @@ import type { Alignment, DiffSettings, DisplaySettings, TrackMeta, ViewMode, Vie
 import type { Dataset, FolderScan } from './core/dataset'
 import type { MetricsTable } from './core/metricsTable'
 import type { FigureSpec } from './core/figure'
+import type { VideoMetricsResult } from './core/videoMetrics'
 import type { ProjectFile, RecentProject } from '../../shared/media-types'
 import type { MetricResult } from './core/metrics'
 import { DEFAULT_VIEW } from './core/view'
@@ -77,6 +78,9 @@ export interface AppState {
   /** UI language (follows the system until the user picks one). */
   lang: Lang
   setLanguage: (lang: Lang) => void
+  videoMetricsOpen: boolean
+  /** Per-frame metrics of the whole clip (video metrics panel). */
+  videoMetrics: VideoMetricsResult | null
   /** Comparison figure settings (saved with the project). */
   figure: FigureSpec | null
   figureOpen: boolean
@@ -219,6 +223,8 @@ export const useStore = create<AppState>()((set, get) => ({
   metricsTableOpen: false,
   figure: null,
   figureOpen: false,
+  videoMetricsOpen: false,
+  videoMetrics: null,
   lang: initialLang(),
   setLanguage: (lang) => {
     try {

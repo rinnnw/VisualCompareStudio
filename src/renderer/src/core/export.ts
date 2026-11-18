@@ -191,7 +191,7 @@ function scaleCell(c: SceneCell, k: number): SceneCell {
 }
 
 /** Waits until a <video> shows the frame at `t` (fallback for tracks without an exact decoder). */
-async function seekElement(v: HTMLVideoElement, t: number): Promise<void> {
+export async function seekElement(v: HTMLVideoElement, t: number): Promise<void> {
   if (Math.abs(v.currentTime - t) < 1e-4 && !v.seeking) return
   await new Promise<void>((resolve) => {
     const done = (): void => {

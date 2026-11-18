@@ -20,6 +20,7 @@ import { DatasetDialog } from './components/DatasetDialog'
 import { SampleBar } from './components/SampleBar'
 import { DatasetMetricsDialog } from './components/DatasetMetricsDialog'
 import { FigureComposer } from './components/FigureComposer'
+import { VideoMetricsPanel } from './components/VideoMetricsPanel'
 import { initProjects, openProject, saveProject } from './core/project'
 import { t as tr } from '../../shared/i18n'
 
@@ -267,6 +268,7 @@ export function App(): React.JSX.Element {
         <main className="main" ref={stageRef}>
           <SampleBar />
           <Viewer onImport={openPicker} onImportUrl={() => setUrlOpen(true)} />
+          <VideoMetricsPanel />
           <Timeline />
           <Transport />
         </main>

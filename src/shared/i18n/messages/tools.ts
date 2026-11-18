@@ -121,3 +121,27 @@ export const figure = {
   exported: ['已导出：{path}', 'Exported: {path}'],
   failed: ['导出失败：{error}', 'Export failed: {error}']
 } as const
+
+export const videoMetrics = {
+  title: ['视频指标', 'Video metrics'],
+  open: ['整段视频…', 'Whole video…'],
+  openTip: ['逐帧计算整段视频的指标，画出曲线', 'Measure every frame of the video and plot the curves'],
+  run: ['计算', 'Compute'],
+  rerun: ['重新计算', 'Recompute'],
+  stop: ['停止', 'Stop'],
+  exportCsv: ['导出 CSV', 'Export CSV'],
+  stride: ['每 {n} 帧', 'Every {n} frames'],
+  everyFrame: ['每一帧', 'Every frame'],
+  strideTip: ['每隔几帧计算一次（长视频可以先粗看）', 'Measure every Nth frame (for a quick look at long videos)'],
+  lpipsTip: ['LPIPS 较慢：每帧每路约 0.3 秒 / 百万像素', 'LPIPS is slow: about 0.3 s per megapixel per frame and track'],
+  progress: ['{done}/{total} 帧 · {w}×{h}', '{done}/{total} frames · {w}×{h}'],
+  stale: ['素材、偏移或对齐已经改变，结果可能过时', 'Tracks, offsets or alignment changed since; the results may be out of date'],
+  empty: ['点「计算」逐帧比较每一路和参考视频。', 'Click “Compute” to compare every track with the reference, frame by frame.'],
+  needVideo: ['至少需要两路素材，并且其中有视频', 'Needs at least two tracks, including a video'],
+  mean: ['平均', 'Mean'],
+  worst: ['最差', 'Worst'],
+  worstTip: ['跳到最差的那一帧', 'Jump to the worst frame'],
+  clickToSeek: ['点击曲线跳到那一帧', 'Click the curve to jump to that frame'],
+  noData: ['—', '—'],
+  csvName: ['视频指标', 'video-metrics']
+} as const
