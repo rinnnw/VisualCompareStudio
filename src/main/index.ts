@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { MediaService, registerMediaScheme } from './media-service'
 import { ExportManager } from './export'
 import { registerIpc } from './ipc'
+import { LpipsService } from './lpips-service'
 import { captureOpenRequests, handleSecondInstance } from './projects'
 import { langForLocale, setLang } from '../shared/i18n'
 
@@ -13,6 +14,7 @@ app.commandLine.appendSwitch('enable-unsafe-swiftshader')
 
 registerMediaScheme()
 const exporter = new ExportManager()
+const lpips = new LpipsService()
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -82,7 +84,7 @@ if (!app.requestSingleInstanceLock()) {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('job:progress', p)
     })
     await media.init()
-    registerIpc(media, exporter)
+    registerIpc(media, exporter, lpips)
     buildMenu()
     createWindow()
     app.on('activate', () => {
@@ -90,7 +92,10 @@ if (!app.requestSingleInstanceLock()) {
     })
   })
 
-  app.on('will-quit', () => exporter.cancelAll())
+  app.on('will-quit', () => {
+    exporter.cancelAll()
+    lpips.dispose()
+  })
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()

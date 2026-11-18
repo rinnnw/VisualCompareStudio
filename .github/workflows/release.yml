@@ -104,6 +104,19 @@ jobs:
             node scripts/dist-mac.mjs -c.mac.identity=- -c.mac.hardenedRuntime=false
           fi
 
+      # onnxruntime (native LPIPS) needs the Visual C++ runtime, which not every Windows install
+      # has; ship it next to the library (app-local deployment). Without it the app would fall
+      # back to the ~10x slower WebAssembly LPIPS.
+      - name: Bundle the Visual C++ runtime for onnxruntime
+        if: matrix.target == 'win'
+        shell: pwsh
+        run: |
+          $dest = 'node_modules/onnxruntime-node/bin/napi-v6/win32/x64'
+          foreach ($dll in 'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            Copy-Item (Join-Path $env:WINDIR "System32/$dll") $dest
+          }
+          Get-ChildItem $dest
+
       - name: Build Windows installer
         if: matrix.target == 'win'
         shell: bash

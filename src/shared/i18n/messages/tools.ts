@@ -135,7 +135,7 @@ export const videoMetrics = {
   stride: ['每 {n} 帧', 'Every {n} frames'],
   everyFrame: ['每一帧', 'Every frame'],
   strideTip: ['每隔几帧计算一次（长视频可以先粗看）', 'Measure every Nth frame (for a quick look at long videos)'],
-  lpipsTip: ['LPIPS 较慢：每帧每路约 0.3 秒 / 百万像素', 'LPIPS is slow: about 0.3 s per megapixel per frame and track'],
+  lpipsTip: ['LPIPS 比其他指标慢：4 核 CPU 上每帧每路约 0.15 秒 / 百万像素', 'LPIPS is slower than the other metrics: about 0.15 s per megapixel per frame and track on 4 cores'],
   progress: ['{done}/{total} 帧 · {w}×{h}', '{done}/{total} frames · {w}×{h}'],
   stale: ['素材、偏移或对齐已经改变，结果可能过时', 'Tracks, offsets or alignment changed since; the results may be out of date'],
   empty: ['点「计算」逐帧比较每一路和参考视频。', 'Click “Compute” to compare every track with the reference, frame by frame.'],

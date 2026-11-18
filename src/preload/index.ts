@@ -40,6 +40,7 @@ const api: VcsApi = {
   exportCancel: (id) => ipcRenderer.invoke('export:cancel', id),
   showItemInFolder: (path) => ipcRenderer.send('shell:show-item', path),
   iqaAssets: () => ipcRenderer.invoke('iqa:assets'),
+  lpips: (a, b, w, h) => ipcRenderer.invoke('lpips:distance', a, b, w, h),
   figurePdf: (svg, width, height) => ipcRenderer.invoke('figure:pdf', svg, width, height),
   setLanguage: (lang) => ipcRenderer.send('app:set-language', lang)
 }

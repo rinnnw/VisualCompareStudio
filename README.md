@@ -22,7 +22,7 @@
 **分析**
 
 - **画质指标**（I）：每一路相对参考路的 PSNR、SSIM（亮度，11×11 高斯窗口）、**LPIPS**（AlexNet，v0.1）、CIEDE2000 色差均值和 P95，以及每一路（含参考）的无参考指标 **NIQE**，在后台线程计算，基于当前的精确帧，每列最好的值加粗。可在画面上叠加 **SSIM 网格**，定位画质下降的区域。
-- 指标和论文常用的实现一致（测试里逐一对照，见 `tests/fixtures/iqa`）：LPIPS 与官方 `lpips` 包相差 < 1e-6；NIQE 与 `pyiqa` 一致（pyiqa 自身在不同 CPU 上因 float32 舍入会有约 0.02 的差别）；数据集模式下的 PSNR / SSIM 与 BasicSR 的 `calculate_psnr` / `calculate_ssim` 一致（< 1e-9）。LPIPS 模型约 10 MB，随安装包提供，离线可用。
+- 指标和论文常用的实现一致（测试里逐一对照，见 `tests/fixtures/iqa`）：LPIPS 与官方 `lpips` 包相差 < 1e-6；NIQE 与 `pyiqa` 一致（pyiqa 自身在不同 CPU 上因 float32 舍入会有约 0.02 的差别）；数据集模式下的 PSNR / SSIM 与 BasicSR 的 `calculate_psnr` / `calculate_ssim` 一致（< 1e-9）。LPIPS 模型约 10 MB，随安装包提供，离线可用。LPIPS 用原生 onnxruntime 在独立进程里多核计算：1080p 一对图片在 4 核 CPU 上约 0.35 秒，1200 万像素约 3.5 秒，核心越多越快；原生运行库加载不了时自动改用 WebAssembly 版本（慢 10 倍左右，结果相同）。
 - **视频指标**（指标面板 →「整段视频…」）：逐帧（或每 N 帧）计算每一路相对参考的 PSNR、SSIM、ΔE，可选 LPIPS；用逐帧精确解码，考虑时间轴偏移和对齐。每一路一条曲线，播放头同步显示，悬停看数值，点击曲线跳到那一帧；汇总每一路的平均值和最差帧（点击跳转），可导出逐帧 CSV。素材、偏移或对齐改变后会提示结果过时。
 - **盲测**（B）：打乱顺序并隐藏文件名、分辨率和缩略图，评估后再揭晓。
 - 素材标签会提示编码、色彩标签缺失、是否重封装或转码。
@@ -146,7 +146,7 @@ npm run dist:win     # Windows 安装包（nsis，x64；Windows on ARM 通过模
 
 产物在 `release/<版本号>/` 目录下。
 
-**指标模型和参考数值**：LPIPS 的 ONNX 模型（`resources/models/lpips_alex_v0.1.onnx`）、NIQE 参数和测试用的参考数值由 `scripts/iqa/generate_references.py` 用官方 PyTorch 实现生成（导出后会和 PyTorch 结果对比）。这个脚本在 GitHub Actions 的 **IQA assets** 工作流里运行，改动 `scripts/iqa/` 或 `tests/fixtures/iqa/*.png` 时自动执行并提交结果；已有模型默认不重新导出（`REEXPORT=1` 强制）。打包时模型和 onnxruntime 的 wasm 会放进安装包的 `resources/models`。
+**指标模型和参考数值**：LPIPS 的 ONNX 模型（`resources/models/lpips_alex_v0.1.onnx`）、NIQE 参数和测试用的参考数值由 `scripts/iqa/generate_references.py` 用官方 PyTorch 实现生成（导出后会和 PyTorch 结果对比）。这个脚本在 GitHub Actions 的 **IQA assets** 工作流里运行，改动 `scripts/iqa/` 或 `tests/fixtures/iqa/*.png` 时自动执行并提交结果；已有模型默认不重新导出（`REEXPORT=1` 强制）。打包时模型和 onnxruntime 的 wasm 会放进安装包的 `resources/models`；`onnxruntime-node` 只保留当前平台和架构的原生库（`electron-builder.yml`），`.npmrc` 跳过它在 Linux 上默认下载的 CUDA 文件。
 
 **发布新版本**：先把 `package.json` 的 `version` 改成新版本号，并写好 `.github/release-notes/v<版本号>.md`，合入 `main`。然后在 GitHub 的 Actions 页面运行 **Release builds**，分支选 `main`，在「release_tag」里填 `v<版本号>`。工作流会先建一个草稿 Release，macOS 和 Windows 打包完直接把安装包传进草稿，两边都成功后正式发布并创建标签；安装包不经过 Actions 的产物（artifact），所以发版本不占私有仓库的 Actions 存储额度（免费账户 0.5 GB）。中途失败会留下草稿，用同一个版本号重跑即可。release_tag 留空则只打包，安装包作为这次运行的产物保留 7 天（会占存储额度）。推送 `v*` 标签也会触发同样的发布流程。
 
@@ -166,6 +166,7 @@ src/
     export.ts        把渲染好的帧送进 ffmpeg 编码成 MP4
     ipc.ts           对话框、文件夹扫描、导出
     projects.ts      项目读写（相对路径、找回移动的文件）、最近项目、上次会话、从系统打开 .vcsproj
+    lpips-*.ts       LPIPS：原生 onnxruntime，运行在独立的 utility 进程里，空闲 90 秒后退出
   preload/         contextBridge 接口（类型定义在 src/shared）
   shared/          主进程和渲染进程共用的类型
     i18n/            中英文界面文字（[中文, 英文] 成对）和 t()
@@ -180,7 +181,7 @@ src/
       exactframes.ts 暂停时用精确帧替换 <video> 画面
       playback.ts    N 路同步播放（支持时间轴偏移和代理）
       metrics.ts     PSNR / SSIM / CIEDE2000（在 Worker 中运行），以及 BasicSR 口径的 PSNR / SSIM
-      iqa/           NIQE（移植自 pyiqa）、LPIPS（onnxruntime-web 运行导出的模型）、IQA Worker
+      iqa/           NIQE（移植自 pyiqa）、LPIPS 的 WebAssembly 备用实现、IQA Worker
       metricsTable.ts 数据集指标表：汇总、排名、CSV / LaTeX 导出、CSV 导入（有单元测试）
       batchMetrics.ts 对整个数据集批量计算（视频取逐帧平均）
       videoMetrics.ts 视频逐帧指标（曲线、汇总、CSV）
@@ -220,7 +221,7 @@ tests/             vitest 单元测试
 
 ## 已知限制
 
-- LPIPS 在 WebAssembly 单线程中运行，约 0.3 秒 / 百万像素，逐帧计算长视频时会比较慢，可以先用「每 N 帧」粗看。视频指标的逐帧结果不保存在项目里（数据集指标的平均值会保存）。
+- LPIPS 只用 CPU 计算（还没用上 GPU），逐帧计算长视频时仍然比其他指标慢，可以先用「每 N 帧」粗看。视频指标的逐帧结果不保存在项目里（数据集指标的平均值会保存）。
 
 - 转码（ProRes、10 bit 以上等）会转成 8 bit 4:2:0 的近无损 H.264，像素有细微变化，界面上有标注。能重封装的格式不受影响。
 - 网页版（`npm run dev:web`）没有 ffmpeg：只能打开浏览器能播放的格式，只有 MP4/MOV 能逐帧精确，其他格式的帧率是播放时测出来的（30 和 29.97 可能分不清）。保存项目、导出视频、代理播放只在桌面版提供。
