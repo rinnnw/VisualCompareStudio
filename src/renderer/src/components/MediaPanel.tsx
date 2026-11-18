@@ -9,6 +9,9 @@ import { IconButton } from './ui'
 import { importClipboard } from '../core/importing'
 import type { TrackMeta } from '../core/types'
 import { showSample } from '../core/datasetRuntime'
+import { trackFit } from '../core/framePixels'
+import type { Fit } from '../core/geometry'
+import { FitTag } from './FitTag'
 import { relinkMissing } from '../core/project'
 import type { Dataset } from '../core/dataset'
 import { t as tr } from '../../../shared/i18n'
@@ -20,7 +23,7 @@ const PLANS = ['remux', 'transcode', 'convert'] as const
 const planLabel = (plan: string): string | null => ((PLANS as readonly string[]).includes(plan) ? tr(`media.plan.${plan as (typeof PLANS)[number]}`) : null)
 
 /** Small badges describing how faithfully the track is shown. */
-function TrackTags({ t }: { t: TrackMeta }): React.JSX.Element | null {
+function TrackTags({ t, fit }: { t: TrackMeta; fit: Fit | null }): React.JSX.Element | null {
   const tags: { text: string; title: string; tone?: 'ok' | 'warn' }[] = []
   if (t.kind === 'video') {
     if (t.exact) tags.push({ text: tr('media.exact'), title: tr('media.exactTip'), tone: 'ok' })
@@ -53,9 +56,10 @@ function TrackTags({ t }: { t: TrackMeta }): React.JSX.Element | null {
     if (t.source.plan === 'convert')
       tags.push({ text: tr('media.converted'), title: tr('media.convertedTip') })
   }
-  if (!tags.length) return null
+  if (!tags.length && (!fit || fit.kind === 'same')) return null
   return (
     <div className="tags">
+      {fit && <FitTag fit={fit} />}
       {tags.map((g) => (
         <span key={g.text} className={`tag${g.tone ? ` ${g.tone}` : ''}`} data-tip={g.title}>
           {g.text}
@@ -304,7 +308,7 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
                 <IconButton icon={t.visible ? 'eye' : 'eyeOff'} tip={t.visible ? tr('common.hide') : tr('common.show')} onClick={() => s.toggleVisible(t.id)} />
                 {!t.methodId && <IconButton icon="close" tip={tr('common.remove')} onClick={() => remove(t.id)} className="danger" />}
               </div>
-              {!blindHidden && !t.missing && <TrackTags t={t} />}
+              {!blindHidden && !t.missing && <TrackTags t={t} fit={trackFit(s, t.id)} />}
             </li>
           )
         })}

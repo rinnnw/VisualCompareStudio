@@ -5,6 +5,7 @@ import { formatValue, importCsv, mergeImport, summarize, toCsv, toLatex, SUMMARY
 import { iqa } from '../core/iqa/client'
 import { Icon } from './Icon'
 import { IconButton } from './ui'
+import { FitTag } from './FitTag'
 import { t as tr } from '../../../shared/i18n'
 
 const DEFAULTS: BatchOptions = {
@@ -79,7 +80,7 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
           if (Object.keys(kept).length) ((values[k] ??= {})[m] = kept)
         }
       for (const [k, byMethod] of Object.entries(computed.values)) for (const [m, row] of Object.entries(byMethod)) Object.assign(((values[k] ??= {})[m] ??= {}), row)
-      return { metrics: [...computed.metrics, ...imported.metrics], values, note: computed.note }
+      return { metrics: [...computed.metrics, ...imported.metrics], values, note: computed.note, adjust: computed.adjust }
     }
     try {
       const result = await runBatch(
@@ -264,6 +265,7 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
                           <i style={{ background: colorOf(m.id) }} />
                           {m.name}
                           {m.id === ds.referenceMethodId && <small>{tr('common.reference')}</small>}
+                          {table.adjust?.[m.id] && <FitTag fit={table.adjust[m.id]} samples={table.adjust[m.id].count} />}
                         </td>
                         {table.metrics.map((def) => cell(m.id, def, summary.mean[m.id][def.key]))}
                       </tr>

@@ -147,3 +147,22 @@ export const videoMetrics = {
   noData: ['—', '—'],
   csvName: ['视频指标', 'video-metrics']
 } as const
+
+export const fit = {
+  crop: ['对齐裁剪', 'Cropped'],
+  cropTip: [
+    '与参考尺寸相差几个像素：左上角对齐、像素一一对应，只比较两者都有的 {w}×{h} 区域（不缩放）',
+    'A few pixels off the reference size: matched pixel for pixel from the top-left corner, comparing only the common {w}×{h} region (no resampling)'
+  ],
+  upscale: ['bicubic ×{k}', 'bicubic ×{k}'],
+  upscaleTip: [
+    '比参考小 {k} 倍：指标按 MATLAB bicubic（与 BasicSR 一致）上采样后，在 {w}×{h} 公共区域计算',
+    '{k}× smaller than the reference: upsampled with MATLAB bicubic (as BasicSR) before measuring, on the common {w}×{h} region'
+  ],
+  scale: ['已缩放', 'Rescaled'],
+  scaleTip: [
+    '尺寸和参考不成比例，已缩放到参考尺寸比较，指标只能作参考',
+    'Its size isn’t related to the reference’s, so it was rescaled to compare; treat the metrics as approximate'
+  ],
+  samples: ['（{n} 个样本）', ' ({n} samples)']
+} as const

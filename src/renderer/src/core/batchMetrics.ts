@@ -9,6 +9,8 @@ import { iqa, fillUncovered } from './iqa/client'
 import { COMPUTED_METRICS, type MetricsTable } from './metricsTable'
 import type { Dataset } from './dataset'
 import type { Alignment } from './types'
+import { cropRgba, fitOf, type Fit } from './geometry'
+import { imresizeBicubic } from './imresize'
 import type { TexSource } from '../gl/renderer'
 import { openFrameReader, type BorrowedFrame } from './frameReader'
 import type { PaperOptions } from './metrics'
@@ -74,6 +76,15 @@ export async function runBatch(
   const progress: BatchProgress = { done: 0, total: ds.samples.length, sample: '', skipped: [] }
   const needPaper = opts.metrics.psnr || opts.metrics.ssim || opts.metrics.de
 
+  // How each method's pictures were brought to the reference's size (shown in the table)
+  const adjust: NonNullable<MetricsTable['adjust']> = {}
+  const noteFit = (id: string, fit: Fit): void => {
+    const prev = adjust[id]
+    if (!prev || prev.kind === fit.kind) adjust[id] = { kind: fit.kind, k: fit.k, count: (prev?.count ?? 0) + 1 }
+    else if (prev.kind !== 'scale') adjust[id] = { kind: fit.kind === 'scale' ? 'scale' : prev.kind, k: prev.k, count: prev.count + 1 }
+  }
+  table.adjust = adjust
+
   /** Every metric for one set of pictures (an image sample, or one video frame of each method). */
   const measure = async (
     pics: Map<string, TexSource>,
@@ -95,23 +106,49 @@ export async function runBatch(
     // Full-reference: every method vs the reference, in the reference's frame
     const ref = pics.get(ds.referenceMethodId)
     if (ref) {
-      const { w, h } = capped(size(ds.referenceMethodId).w, size(ds.referenceMethodId).h)
+      const refSize = size(ds.referenceMethodId)
+      const { w, h } = capped(refSize.w, refSize.h)
+      const native = w === refSize.w && h === refSize.h
       const refPx = grabPixels(ref, w, h)
       for (const [id, src] of pics) {
         if (id === ds.referenceMethodId) continue
         const a = align(id)
-        const target = grabPixels(src, w, h, a?.m, a?.clip)
-        fillUncovered(refPx, target)
+        const fit = a ? null : fitOf(refSize, size(id))
+        if (fit && fit.kind !== 'same') noteFit(id, fit)
+        let refC: Uint8ClampedArray = refPx
+        let target: Uint8ClampedArray
+        let cw = w
+        let ch = h
+        if (fit && native && (fit.kind === 'crop' || fit.kind === 'upscale')) {
+          // a few pixels off, or an integer factor smaller: compare the common top-left region
+          // pixel for pixel (after MATLAB bicubic upsampling for LR), never resampled to fit
+          const ss = size(id)
+          let px: Uint8ClampedArray = grabPixels(src, ss.w, ss.h)
+          let pw = ss.w
+          if (fit.kind === 'upscale') {
+            const up = imresizeBicubic(px, ss.w, ss.h, fit.k)
+            px = up.data
+            pw = up.w
+          }
+          cw = fit.common.w
+          ch = fit.common.h
+          target = cropRgba(px, pw, cw, ch)
+          refC = cropRgba(refPx, w, cw, ch)
+        } else {
+          target = grabPixels(src, w, h, a?.m, a?.clip)
+          fillUncovered(refPx, target)
+        }
+        const [rc, tc, rw2, rh2] = [refC, target, cw, ch]
         if (needPaper)
           tasks.push(
-            paper(refPx, target, w, h).then((r) => {
+            paper(rc, tc, rw2, rh2).then((r) => {
               if (opts.metrics.psnr) set(id, 'psnr', r.psnr)
               if (opts.metrics.ssim) set(id, 'ssim', r.ssim)
               if (opts.metrics.de) set(id, 'de', r.de)
             })
           )
         if (opts.metrics.lpips && iqa.lpipsAvailable)
-          tasks.push(iqa.lpips(new Uint8ClampedArray(refPx), target, w, h, gen).then((v) => set(id, 'lpips', v), () => set(id, 'lpips', NaN)))
+          tasks.push(iqa.lpips(new Uint8ClampedArray(rc), new Uint8ClampedArray(tc), rw2, rh2, gen).then((v) => set(id, 'lpips', v), () => set(id, 'lpips', NaN)))
       }
     }
     await Promise.all(tasks)

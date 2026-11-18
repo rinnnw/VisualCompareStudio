@@ -55,7 +55,8 @@ const kind = (c: string | undefined): CharKind | null =>
 /**
  * Whether `key` occurs in `name` as a whole token: at a boundary on both sides, where a boundary
  * is the string edge, a separator, or a change between digits and letters ("0801" in "0801x4"
- * and "img_0801_SR", but not "1" in "10").
+ * and "img_0801_SR", but not "1" in "10"). A scale suffix right after the key also counts as a
+ * boundary, so "baby" matches "babyx4" and "BabyX2" (common for LR files), but not "babyxl".
  */
 export function containsKey(name: string, key: string): boolean {
   if (!key) return false
@@ -67,7 +68,7 @@ export function containsKey(name: string, key: string): boolean {
     const first = kind(k[0])
     const last = kind(k[k.length - 1])
     const okBefore = before === null || before === 'other' || before !== first
-    const okAfter = after === null || after === 'other' || after !== last
+    const okAfter = after === null || after === 'other' || after !== last || /^x\d/.test(n.slice(i + k.length))
     if (okBefore && okAfter) return true
   }
   return false

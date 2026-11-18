@@ -2,6 +2,7 @@ import { buildCells, effectiveReference, type ModeInputs } from './modes'
 import type { Affine } from './alignmath'
 import type { Alignment, Cell, Rect, TrackMeta, ViewState } from './types'
 import { mediaRect } from './view'
+import { implicitAffine } from './geometry'
 
 export interface SceneCell extends Cell {
   /** Track whose geometry drives the cell (slider: left, diff: target, single: itself). */
@@ -19,7 +20,7 @@ export type Clip = [number, number, number, number]
 
 /** Content rectangle of an aligned track (normalised, its own image), or null. */
 export function activeClip(s: AlignInputs, id: string): Clip | null {
-  return activeAlignment(s, id) ? (s.alignments![id].clip ?? null) : null
+  return explicitAlignment(s, id) ? (s.alignments![id].clip ?? null) : null
 }
 
 export interface AlignInputs {
@@ -29,13 +30,29 @@ export interface AlignInputs {
   tracks: TrackMeta[]
 }
 
-/** The transform a track is drawn with (reference frame → its own image), or null when not aligned. */
-export function activeAlignment(s: AlignInputs, id: string): Affine | null {
+/** The user's (or auto) alignment of a track onto the current reference, if applied. */
+export function explicitAlignment(s: AlignInputs, id: string): Affine | null {
   if (!s.alignOn || !s.alignments) return null
   const a = s.alignments[id]
   if (!a) return null
   const ref = effectiveReference(s)
   return ref && a.refId === ref && id !== ref ? a.m : null
+}
+
+/**
+ * The transform a track is drawn and measured with (reference frame → its own image): its
+ * alignment, else the pixel-for-pixel mapping for pictures a few pixels off or an integer factor
+ * smaller than the reference (see geometry.ts), else null.
+ */
+export function activeAlignment(s: AlignInputs, id: string): Affine | null {
+  const explicit = explicitAlignment(s, id)
+  if (explicit) return explicit
+  const ref = effectiveReference(s)
+  if (!ref || ref === id) return null
+  const t = s.tracks.find((x) => x.id === id)
+  const r = s.tracks.find((x) => x.id === ref)
+  if (!t || !r || t.missing || r.missing) return null
+  return implicitAffine({ w: r.width, h: r.height }, { w: t.width, h: t.height })
 }
 
 /** Layout size of a track: aligned tracks are shown in the reference's frame. */

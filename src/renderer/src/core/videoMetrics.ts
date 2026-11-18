@@ -3,7 +3,7 @@
  * on exactly decoded frames, honouring timeline offsets and alignments. Results are per-frame
  * series, so the panel can plot them and jump to a frame.
  */
-import { activeAlignment, activeClip } from './scene'
+import { referenceFramePixels } from './framePixels'
 import { analysisSize, grabPixels } from './pixels'
 import { exactRegistry, mediaRegistry } from './media'
 import { openFrameReader, type FrameReader } from './frameReader'
@@ -157,7 +157,7 @@ export async function runVideoMetrics(
           for (const k of VIDEO_METRICS) if (opts.metrics[k]) push(id, k, i, NaN)
           continue
         }
-        const px = grabPixels(f.src, w, h, activeAlignment(s, id), activeClip(s, id))
+        const px = referenceFramePixels(s, id, f.src, w, h)
         f.release()
         request.targets.push({ id, data: px.slice().buffer })
         if (opts.metrics.lpips && iqa.lpipsAvailable) {
