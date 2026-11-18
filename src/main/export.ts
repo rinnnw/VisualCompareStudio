@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import { ffmpegPath } from './ffmpeg'
 import type { ExportStartOptions } from '../shared/media-types'
+import { t as tr } from '../shared/i18n'
 
 interface Session {
   proc: ChildProcessWithoutNullStreams
@@ -53,15 +54,15 @@ export class ExportManager {
 
   async frame(id: string, rgba: ArrayBuffer): Promise<void> {
     const s = this.sessions.get(id)
-    if (!s) throw new Error('导出已结束')
-    if (rgba.byteLength !== s.frameBytes) throw new Error(`帧大小不匹配：${rgba.byteLength} ≠ ${s.frameBytes}`)
+    if (!s) throw new Error(tr('main.exportEnded'))
+    if (rgba.byteLength !== s.frameBytes) throw new Error(tr('main.frameSize', { got: rgba.byteLength, want: s.frameBytes }))
     const ok = s.proc.stdin.write(Buffer.from(rgba))
     if (!ok) await new Promise<void>((r) => s.proc.stdin.once('drain', () => r()))
   }
 
   async finish(id: string): Promise<{ path: string }> {
     const s = this.sessions.get(id)
-    if (!s) throw new Error('导出已结束')
+    if (!s) throw new Error(tr('main.exportEnded'))
     s.proc.stdin.end()
     try {
       await s.done

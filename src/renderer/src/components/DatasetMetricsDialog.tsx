@@ -5,6 +5,7 @@ import { formatValue, importCsv, mergeImport, summarize, toCsv, toLatex, SUMMARY
 import { iqa } from '../core/iqa/client'
 import { Icon } from './Icon'
 import { IconButton } from './ui'
+import { t as tr } from '../../../shared/i18n'
 
 const DEFAULTS: BatchOptions = {
   metrics: { psnr: true, ssim: true, lpips: true, niqe: true, de: false },
@@ -13,19 +14,19 @@ const DEFAULTS: BatchOptions = {
   useAlignment: true
 }
 
-const METRIC_LABELS: [keyof BatchOptions['metrics'], string, string][] = [
-  ['psnr', 'PSNR', '峰值信噪比'],
-  ['ssim', 'SSIM', '结构相似度（11×11 高斯窗口）'],
-  ['lpips', 'LPIPS', '感知距离（AlexNet v0.1，与 lpips 包一致）'],
-  ['niqe', 'NIQE', '无参考自然度（与 pyiqa 一致），参考方法也会计算'],
-  ['de', 'ΔE00', 'CIEDE2000 色差均值']
+const METRIC_LABELS: [keyof BatchOptions['metrics'], string][] = [
+  ['psnr', 'PSNR'],
+  ['ssim', 'SSIM'],
+  ['lpips', 'LPIPS'],
+  ['niqe', 'NIQE'],
+  ['de', 'ΔE00']
 ]
 
 async function saveText(text: string, name: string, ext: string, label: string): Promise<void> {
   const data = new TextEncoder().encode(text)
   if (window.vcs) {
     const path = await window.vcs.saveFile(data.buffer as ArrayBuffer, name, [{ name: label, extensions: [ext] }])
-    if (path) useStore.getState().showToast(`已导出：${path}`)
+    if (path) useStore.getState().showToast(tr('metricsTable.exported', { path }))
     return
   }
   const a = document.createElement('a')
@@ -101,12 +102,21 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
       const imp = importCsv(await file.text(), ds)
       useStore.setState({ datasetMetrics: mergeImport(table, imp) })
       const r = imp.report
-      const parts = [`导入 ${imp.metrics.map((m) => m.label).join('、')}（${r.layout === 'tidy' ? '每行一个样本×方法' : r.layout === 'wide' ? '每行一个样本' : '每行一种方法'}），匹配 ${r.matched}/${r.rows} 行`]
-      if (r.unmatchedMethods.length) parts.push(`未匹配的方法：${r.unmatchedMethods.slice(0, 6).join('、')}`)
-      if (r.unmatchedSamples.length) parts.push(`未匹配的样本：${r.unmatchedSamples.slice(0, 6).join('、')}${r.unmatchedSamples.length > 6 ? ' …' : ''}`)
+      const sep = tr('metricsTable.listSep')
+      const parts = [
+        tr('metricsTable.imported', {
+          metrics: imp.metrics.map((m) => m.label).join(sep),
+          layout: tr(`metricsTable.layout.${r.layout}`),
+          matched: r.matched,
+          rows: r.rows
+        })
+      ]
+      if (r.unmatchedMethods.length) parts.push(tr('metricsTable.unmatchedMethods', { list: r.unmatchedMethods.slice(0, 6).join(sep) }))
+      if (r.unmatchedSamples.length)
+        parts.push(tr('metricsTable.unmatchedSamples', { list: r.unmatchedSamples.slice(0, 6).join(sep) + (r.unmatchedSamples.length > 6 ? ' …' : '') }))
       setReport(parts.join('\n'))
     } catch (e) {
-      setReport(`无法导入：${e instanceof Error ? e.message : e}`)
+      setReport(tr('metricsTable.importFailed', { error: e instanceof Error ? e.message : String(e) }))
     }
   }
 
@@ -130,18 +140,18 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
 
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !running && close()}>
-      <div className="modal wide metrics-table-dialog" role="dialog" aria-label="数据集指标" data-testid="metrics-table">
+      <div className="modal wide metrics-table-dialog" role="dialog" aria-label={tr('metricsTable.title')} data-testid="metrics-table">
         <header className="modal-head">
           <Icon name="chart" />
-          <h3>数据集指标</h3>
-          <IconButton icon="close" tip={running ? '关闭（会停止计算）' : '关闭'} kbd="Esc" onClick={close} />
+          <h3>{tr('metricsTable.title')}</h3>
+          <IconButton icon="close" tip={running ? tr('metricsTable.closeStops') : tr('common.close')} kbd="Esc" onClick={close} />
         </header>
 
         <section className="mt-settings">
           <div className="mt-row">
-            <span className="mt-label">指标</span>
-            {METRIC_LABELS.map(([k, label, tip]) => (
-              <label key={k} className="chip-check" data-tip={k === 'lpips' && !iqa.lpipsAvailable ? 'LPIPS 需要桌面版' : tip}>
+            <span className="mt-label">{tr('metricsTable.metrics')}</span>
+            {METRIC_LABELS.map(([k, label]) => (
+              <label key={k} className="chip-check" data-tip={k === 'lpips' && !iqa.lpipsAvailable ? tr('metrics.lpipsDesktop') : tr(`metricsTable.tips.${k}`)}>
                 <input
                   type="checkbox"
                   checked={opts.metrics[k] && (k !== 'lpips' || iqa.lpipsAvailable)}
@@ -155,32 +165,34 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
           <div className="mt-row">
             <span className="mt-label">PSNR / SSIM</span>
             <div className="seg">
-              <button className={`seg-btn${opts.channel === 'y' ? ' on' : ''}`} disabled={running} onClick={() => setOpts({ ...opts, channel: 'y' })} data-tip="BT.601 YCbCr 的 Y 通道，超分论文常用（与 BasicSR / MATLAB 一致）">
-                Y 通道
+              <button className={`seg-btn${opts.channel === 'y' ? ' on' : ''}`} disabled={running} onClick={() => setOpts({ ...opts, channel: 'y' })} data-tip={tr('metricsTable.yChannelTip')}>
+                {tr('metricsTable.yChannel')}
               </button>
               <button className={`seg-btn${opts.channel === 'rgb' ? ' on' : ''}`} disabled={running} onClick={() => setOpts({ ...opts, channel: 'rgb' })}>
                 RGB
               </button>
             </div>
-            <label className="mt-crop" data-tip="计算前从四周裁掉的像素数，超分论文通常等于放大倍数">
-              裁边
+            <label className="mt-crop" data-tip={tr('metricsTable.cropTip')}>
+              {tr('metricsTable.crop')}
               <input type="number" min={0} max={64} value={opts.crop} disabled={running} onChange={(e) => setOpts({ ...opts, crop: Math.max(0, Math.min(64, Number(e.target.value) || 0)) })} />
               px
             </label>
-            <label className="chip-check" data-tip={hasAlignments ? '按每个样本保存的对齐结果变换后再比较' : '还没有对齐过的样本'}>
+            <label className="chip-check" data-tip={hasAlignments ? tr('metricsTable.alignTip') : tr('metricsTable.noAlignments')}>
               <input type="checkbox" checked={opts.useAlignment && hasAlignments} disabled={running || !hasAlignments} onChange={(e) => setOpts({ ...opts, useAlignment: e.target.checked })} />
-              使用对齐
+              {tr('metricsTable.useAlignment')}
             </label>
             <span className="grow" />
             {running ? (
               <button className="btn btn-label" onClick={() => abort.current?.abort()} data-testid="mt-cancel">
                 <Icon name="close" />
-                <span className="btn-text">停止</span>
+                <span className="btn-text">{tr('metricsTable.stop')}</span>
               </button>
             ) : (
               <button className="btn btn-label primary" onClick={() => void start()} data-testid="mt-run">
                 <Icon name="play" />
-                <span className="btn-text">{table?.metrics.some((m) => m.source === 'computed') ? '重新计算' : '计算'}全部 {ds.samples.length} 个样本</span>
+                <span className="btn-text">
+                  {tr(table?.metrics.some((m) => m.source === 'computed') ? 'metricsTable.recompute' : 'metricsTable.compute', { n: ds.samples.length })}
+                </span>
               </button>
             )}
           </div>
@@ -190,14 +202,14 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
                 <span style={{ width: `${(progress.done / Math.max(1, progress.total)) * 100}%` }} />
               </div>
               <span>
-                {progress.done}/{progress.total} {running ? progress.sample : '已停止'}
+                {progress.done}/{progress.total} {running ? progress.sample : tr('metricsTable.stopped')}
               </span>
             </div>
           )}
           {progress && progress.skipped.length > 0 && (
             <div className="notice warn sm">
               <Icon name="warn" size={14} />
-              <span>跳过 {progress.skipped.length} 个：{progress.skipped.slice(0, 4).join('；')}</span>
+              <span>{tr('metricsTable.skipped', { n: progress.skipped.length, list: progress.skipped.slice(0, 4).join('; ') })}</span>
             </div>
           )}
         </section>
@@ -205,12 +217,12 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
         {table && summary ? (
           <>
             <div className="mt-row">
-              <span className="mt-label">显示</span>
+              <span className="mt-label">{tr('metricsTable.view')}</span>
               <select value={view} onChange={(e) => setView(e.target.value)} data-testid="mt-view">
-                <option value="mean">每种方法的平均值</option>
+                <option value="mean">{tr('metricsTable.meanPerMethod')}</option>
                 {table.metrics.map((m) => (
                   <option key={m.key} value={m.key}>
-                    每个样本：{m.label}
+                    {tr('metricsTable.perSample', { metric: m.label })}
                   </option>
                 ))}
               </select>
@@ -221,12 +233,12 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
                 <table className="mt-table" data-testid="mt-mean">
                   <thead>
                     <tr>
-                      <th>方法</th>
+                      <th>{tr('metricsTable.method')}</th>
                       {table.metrics.map((m) => (
                         <th key={m.key}>
                           {m.label} {m.higherBetter ? '↑' : '↓'}
                           {m.source === 'imported' && (
-                            <button className="mt-x" onClick={() => removeMetric(m)} data-tip="移除这一列（来自 CSV）">
+                            <button className="mt-x" onClick={() => removeMetric(m)} data-tip={tr('metricsTable.removeColumn')}>
                               CSV ×
                             </button>
                           )}
@@ -240,7 +252,7 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
                         <td className="mt-method">
                           <i style={{ background: colorOf(m.id) }} />
                           {m.name}
-                          {m.id === ds.referenceMethodId && <small>参考</small>}
+                          {m.id === ds.referenceMethodId && <small>{tr('common.reference')}</small>}
                         </td>
                         {table.metrics.map((def) => cell(m.id, def, summary.mean[m.id][def.key]))}
                       </tr>
@@ -251,7 +263,7 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
                 <table className="mt-table" data-testid="mt-samples">
                   <thead>
                     <tr>
-                      <th>样本</th>
+                      <th>{tr('metricsTable.sample')}</th>
                       {ds.methods
                         .filter((m) => !(perSampleMetric.fullReference && m.id === ds.referenceMethodId))
                         .map((m) => (
@@ -267,7 +279,7 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
                       const best = ok.length > 1 ? (perSampleMetric.higherBetter ? Math.max(...ok) : Math.min(...ok)) : undefined
                       return (
                         <tr key={key}>
-                          <td className="mt-method">{key === SUMMARY_KEY ? 'CSV 汇总' : key}</td>
+                          <td className="mt-method">{key === SUMMARY_KEY ? tr('metricsTable.csvSummary') : key}</td>
                           {vals.map((v, i) => (
                             <td key={methods[i].id} className={v !== undefined && best !== undefined && Number(v.toFixed(perSampleMetric.digits)) === best ? 'best' : ''}>
                               {formatValue(v, perSampleMetric)}
@@ -283,7 +295,7 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
           </>
         ) : (
           <p className="note">
-            计算整个数据集的平均指标，或导入你自己评测脚本输出的 CSV（如 MUSIQ、FID）。结果保存在项目里，之后可以直接用在对比图上。
+            {tr('metricsTable.intro')}
           </p>
         )}
 
@@ -295,27 +307,27 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
         )}
 
         <div className="actions">
-          <button className="btn btn-label" onClick={() => fileInput.current?.click()} data-tip="列名为方法名（或 方法_指标），按文件名匹配样本" data-testid="mt-import">
+          <button className="btn btn-label" onClick={() => fileInput.current?.click()} data-tip={tr('metricsTable.importTip')} data-testid="mt-import">
             <Icon name="upload" />
-            <span className="btn-text">导入 CSV…</span>
+            <span className="btn-text">{tr('metricsTable.importCsv')}</span>
           </button>
           <span className="grow" />
           <button className="btn btn-label" disabled={!table} onClick={() => table && void saveText(toCsv(table, ds), `${baseName}-metrics.csv`, 'csv', 'CSV')} data-testid="mt-csv">
             <Icon name="download" />
-            <span className="btn-text">导出 CSV</span>
+            <span className="btn-text">{tr('metricsTable.exportCsv')}</span>
           </button>
           <button
             className="btn btn-label"
             disabled={!table}
             onClick={() => {
               if (!table) return
-              void navigator.clipboard.writeText(toLatex(table, ds)).then(() => useStore.getState().showToast('LaTeX 表格已复制（需要 booktabs 宏包）'))
+              void navigator.clipboard.writeText(toLatex(table, ds)).then(() => useStore.getState().showToast(tr('metricsTable.latexCopied')))
             }}
-            data-tip="平均值表格：最好加粗，第二好加下划线"
+            data-tip={tr('metricsTable.latexTip')}
             data-testid="mt-latex"
           >
             <Icon name="copy" />
-            <span className="btn-text">复制 LaTeX</span>
+            <span className="btn-text">{tr('metricsTable.copyLatex')}</span>
           </button>
         </div>
         <input

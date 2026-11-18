@@ -1,6 +1,8 @@
 # VisualCompare Studio
 
-跨平台（Windows / macOS）桌面端图片、视频对比工具，支持 **2–16 路**同时对比。
+中文 | [English](README.en.md)
+
+跨平台（Windows / macOS）桌面端图片、视频对比工具，支持 **2–16 路**同时对比。界面支持中文和英文：默认跟随系统语言，可以在左下角切换。
 
 **对比模式**
 
@@ -124,6 +126,8 @@ npm test             # 单元测试（vitest）
 npm run typecheck    # 类型检查
 ```
 
+**界面文字**：所有界面上的文字都在 `src/shared/i18n/messages/` 里，以「中文, 英文」成对编写，代码里用 `t('区域.键', { 参数 })` 读取，缺翻译会直接类型报错。`src/` 里其他地方出现中文时测试会失败（需要同时匹配中英文用户数据的正则用 `i18n-ok` 注释标出）。
+
 设置环境变量 `VCS_DEBUG=1` 后启动，会把内部状态挂到 `window.__vcs` 上，方便在开发者工具或自动化测试里查看。网页版用 `?debug` 参数，效果相同。
 
 ## 打包
@@ -162,6 +166,7 @@ src/
     projects.ts      项目读写（相对路径、找回移动的文件）、最近项目、上次会话、从系统打开 .vcsproj
   preload/         contextBridge 接口（类型定义在 src/shared）
   shared/          主进程和渲染进程共用的类型
+    i18n/            中英文界面文字（[中文, 英文] 成对）和 t()
   renderer/src/
     core/          纯逻辑模块，大多有单元测试
       modes.ts       模式可用性规则、N 路格子生成、盲测顺序

@@ -53,6 +53,7 @@ import {
   ChevronRight,
   Search,
   Folders,
+  Languages,
   type LucideIcon
 } from 'lucide-react'
 
@@ -111,7 +112,8 @@ const ICONS = {
   up: ChevronUp,
   right: ChevronRight,
   search: Search,
-  dataset: Folders
+  dataset: Folders,
+  language: Languages
 } satisfies Record<string, LucideIcon>
 
 export type IconName = keyof typeof ICONS

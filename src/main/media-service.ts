@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises'
 import { choosePlan, DIRECT_IMAGE_EXT, ffmpegArgs, HEIF_EXT, imageConvertArgs, imagePlan, proxyArgs } from './probe'
 import { probe, runFfmpeg } from './ffmpeg'
 import type { JobProgress, PrepareOptions, PreparedMedia, ProbeInfo } from '../shared/media-types'
+import { t as tr } from '../shared/i18n'
 
 export const MEDIA_SCHEME = 'vcs-media'
 const CACHE_VERSION = 'v2'
@@ -92,7 +93,7 @@ export class MediaService {
       return { path, playPath: out, url: this.urlFor(out), size: st.size, plan: 'convert', probe: { ...info, container: 'heif', videoCodec: 'hevc' } }
     }
     const info = await probe(path)
-    if (!info.hasVideo) throw new Error('文件中没有视频或图像')
+    if (!info.hasVideo) throw new Error(tr('main.noVideo'))
     if (info.isImage) {
       if (imagePlan(info) === 'direct') {
         return { path, playPath: path, url: this.urlFor(path), size: st.size, plan: 'direct', probe: info }
@@ -108,7 +109,7 @@ export class MediaService {
       runFfmpeg(ffmpegArgs(plan, path, tmp, info), {
         duration: info.duration,
         onProgress: (f) =>
-          this.emitProgress({ jobId: path, progress: f, label: `${plan === 'remux' ? '封装' : '转码'} ${basename(path)}` })
+          this.emitProgress({ jobId: path, progress: f, label: tr(plan === 'remux' ? 'main.remuxing' : 'main.transcoding', { name: basename(path) }) })
       })
     )
     this.emitProgress({ jobId: path, progress: 1, label: '' })
@@ -122,7 +123,7 @@ export class MediaService {
     const out = await this.cached(path, st, 'proxy540', (tmp) =>
       runFfmpeg(proxyArgs(path, tmp, info), {
         duration: info.duration,
-        onProgress: (f) => this.emitProgress({ jobId: `proxy:${path}`, progress: f, label: `生成代理 ${basename(path)}` })
+        onProgress: (f) => this.emitProgress({ jobId: `proxy:${path}`, progress: f, label: tr('main.proxying', { name: basename(path) }) })
       })
     )
     this.emitProgress({ jobId: `proxy:${path}`, progress: 1, label: '' })
@@ -157,11 +158,11 @@ export class MediaService {
   /** Downloads an http(s) URL into the cache (with progress), returning the local path. */
   async download(url: string): Promise<{ path: string; name: string }> {
     const u = new URL(url)
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('只支持 http / https 网址')
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(tr('main.onlyHttp'))
     const res = await net.fetch(u.toString(), { redirect: 'follow' })
-    if (!res.ok || !res.body) throw new Error(`下载失败：HTTP ${res.status}`)
+    if (!res.ok || !res.body) throw new Error(tr('main.downloadFailed', { status: res.status }))
     const total = Number(res.headers.get('content-length') ?? 0)
-    if (total > MAX_DOWNLOAD_BYTES) throw new Error('文件太大（超过 4 GB）')
+    if (total > MAX_DOWNLOAD_BYTES) throw new Error(tr('main.tooLarge'))
     const type = res.headers.get('content-type') ?? ''
     let name = decodeURIComponent(basename(u.pathname)) || 'download'
     if (!extname(name)) name += extFromType(type)
@@ -174,8 +175,8 @@ export class MediaService {
     const reader = Readable.fromWeb(res.body as never)
     reader.on('data', (chunk: Buffer) => {
       received += chunk.length
-      if (received > MAX_DOWNLOAD_BYTES) reader.destroy(new Error('文件太大（超过 4 GB）'))
-      this.emitProgress({ jobId, progress: total ? received / total : -1, label: `下载 ${name}` })
+      if (received > MAX_DOWNLOAD_BYTES) reader.destroy(new Error(tr('main.tooLarge')))
+      this.emitProgress({ jobId, progress: total ? received / total : -1, label: tr('main.downloading', { name }) })
     })
     try {
       await pipeline(reader, createWriteStream(tmp))

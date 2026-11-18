@@ -24,7 +24,7 @@ publish: null
 fileAssociations:
   - ext: vcsproj
     name: VisualCompare Project
-    description: VisualCompare Studio 项目
+    description: VisualCompare Studio project
     role: Editor
     mimeType: application/x-vcsproj
 

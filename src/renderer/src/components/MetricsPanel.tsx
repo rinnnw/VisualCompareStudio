@@ -12,6 +12,7 @@ import MetricsWorker from '../core/metrics.worker?worker&inline'
 import { iqa, fillUncovered } from '../core/iqa/client'
 import { FloatPanel } from './ui'
 import { Icon } from './Icon'
+import { t as tr } from '../../../shared/i18n'
 
 type Status = 'idle' | 'playing' | 'waiting' | 'computing' | 'done' | 'need2'
 
@@ -202,24 +203,24 @@ export function MetricsPanel(): React.JSX.Element | null {
   return (
     <FloatPanel
       icon="chart"
-      title="画质指标"
+      title={tr('metrics.title')}
       className="metrics-panel"
       testid="metrics"
       onClose={() => s.setMetricsOpen(false)}
       extra={
         <span className="fp-status">
-          {status === 'playing' && '播放中 · 暂停后计算'}
-          {status === 'waiting' && '等待精确帧…'}
-          {status === 'computing' && '计算中…'}
-          {status === 'need2' && '至少需要两路'}
-          {status === 'done' && metrics && `帧 ${metrics.frame} · ${metrics.width}×${metrics.height}`}
+          {status === 'playing' && tr('metrics.playing')}
+          {status === 'waiting' && tr('metrics.waiting')}
+          {status === 'computing' && tr('common.computing')}
+          {status === 'need2' && tr('metrics.needTwo')}
+          {status === 'done' && metrics && tr('metrics.frameInfo', { frame: metrics.frame, w: metrics.width, h: metrics.height })}
         </span>
       }
     >
       {refTrack && (
         <div className="mp-ref">
           <Icon name="star" size={13} />
-          参考
+          {tr('common.reference')}
           <span className="badge" style={{ background: blindHidden ? 'var(--blind)' : refTrack.color }}>
             {blindHidden ? `#${pos.get(refTrack.id)}` : refTrack.label}
           </span>{' '}
@@ -230,13 +231,13 @@ export function MetricsPanel(): React.JSX.Element | null {
         <thead>
           <tr>
             <th />
-            <th data-tip="峰值信噪比（RGB），越高越接近参考">PSNR ↑</th>
-            <th data-tip="结构相似度（亮度，11×11 高斯窗口），1 为完全一致">SSIM ↑</th>
-            {cols.lpips && <th data-tip="LPIPS（AlexNet，v0.1）：学习得到的感知距离，越低越接近参考">LPIPS ↓</th>}
-            {cols.niqe && <th data-tip="NIQE：无参考自然度评分（与 pyiqa 一致），越低越自然；参考图也有这一项">NIQE ↓</th>}
-            <th data-tip="CIEDE2000 色差均值，小于 1 人眼几乎看不出">ΔE ↓</th>
-            <th data-tip="95% 的像素色差不超过这个值">ΔE P95</th>
-            <th data-tip="参与比较的画面比例（对齐后两路都有画面的区域）">区域</th>
+            <th data-tip={tr('metrics.psnrTip')}>PSNR ↑</th>
+            <th data-tip={tr('metrics.ssimTip')}>SSIM ↑</th>
+            {cols.lpips && <th data-tip={tr('metrics.lpipsTip')}>LPIPS ↓</th>}
+            {cols.niqe && <th data-tip={tr('metrics.niqeTip')}>NIQE ↓</th>}
+            <th data-tip={tr('metrics.deTip')}>ΔE ↓</th>
+            <th data-tip={tr('metrics.p95Tip')}>ΔE P95</th>
+            <th data-tip={tr('metrics.coverageTip')}>{tr('metrics.coverage')}</th>
           </tr>
         </thead>
         <tbody>
@@ -248,7 +249,7 @@ export function MetricsPanel(): React.JSX.Element | null {
                 </span>
                 <span>{name(refTrack.id)}</span>
               </td>
-              <td>参考</td>
+              <td>{tr('common.reference')}</td>
               <td />
               {cols.lpips && <td />}
               <td>{iqaCell(iq?.niqe, refTrack.id, 3)}</td>
@@ -281,8 +282,8 @@ export function MetricsPanel(): React.JSX.Element | null {
         </tbody>
       </table>
       <div className="mp-toggles">
-        <span>更多指标</span>
-        <label data-tip={iqa.lpipsAvailable ? '学习型感知指标，每路约 0.3 秒 / 百万像素' : 'LPIPS 需要桌面版'}>
+        <span>{tr('metrics.more')}</span>
+        <label data-tip={iqa.lpipsAvailable ? tr('metrics.lpipsCost') : tr('metrics.lpipsDesktop')}>
           <input
             type="checkbox"
             checked={cols.lpips}
@@ -292,26 +293,28 @@ export function MetricsPanel(): React.JSX.Element | null {
           />
           LPIPS
         </label>
-        <label data-tip="无参考指标，图片至少 96×96">
+        <label data-tip={tr('metrics.niqeHint')}>
           <input type="checkbox" checked={cols.niqe} onChange={(e) => useStore.setState({ iqaOn: { ...s.iqaOn, niqe: e.target.checked } })} data-testid="iqa-niqe" />
           NIQE
         </label>
         {s.dataset && (
-          <button className="btn btn-label sm mp-all" onClick={() => useStore.setState({ metricsTableOpen: true })} data-tip="对所有样本计算并汇总">
+          <button className="btn btn-label sm mp-all" onClick={() => useStore.setState({ metricsTableOpen: true })} data-tip={tr('metrics.datasetTip')}>
             <Icon name="chart" size={14} />
-            <span className="btn-text">整个数据集…</span>
+            <span className="btn-text">{tr('metrics.dataset')}</span>
           </button>
         )}
-        {iq?.error && <span className="mp-err" data-tip={iq.error}>部分指标计算失败</span>}
+        {iq?.error && <span className="mp-err" data-tip={iq.error}>
+            {tr('metrics.someFailed')}
+          </span>}
       </div>
       <label className="mp-grid">
         <input type="checkbox" className="switch" checked={gridOn} onChange={(e) => s.setSsimGridOn(e.target.checked)} />
-        在画面上显示 SSIM 网格（定位画质下降的区域）
+        {tr('metrics.ssimGrid')}
       </label>
       {colorMismatch && (
         <div className="notice warn sm">
           <Icon name="warn" size={14} />
-          <span>部分轨道的色彩标签与参考不同或缺失，ΔE 可能包含色彩矩阵差异。</span>
+          <span>{tr('metrics.colorMismatch')}</span>
         </div>
       )}
     </FloatPanel>

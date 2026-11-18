@@ -6,6 +6,7 @@ import type { OpenedProject, ProjectDataset, ProjectFile } from '../../../shared
 import type { Alignment, DiffSettings, ViewMode, ViewState } from './types'
 import type { MetricsTable } from './metricsTable'
 import type { FigureSpec } from './figure'
+import { t as tr } from '../../../shared/i18n'
 
 /** An alignment with its tracks named by stable keys: `#3` = 4th saved file, `ds-m1` = dataset method m1. */
 interface SavedAlignment {
@@ -223,7 +224,7 @@ export async function applyProject(opened: { project: ProjectFile; missing: stri
         : null
     if (pair?.[0] && pair[1]) useStore.getState().openPair(pair[0], pair[1])
     useStore.getState().seek(settings.time ?? 0)
-    if (errors.length) useStore.getState().showToast(`部分文件无法打开：\n${errors.join('\n')}`)
+    if (errors.length) useStore.getState().showToast(tr('project.someFailed', { list: errors.join('\n') }))
   } finally {
     applying--
   }
@@ -236,7 +237,7 @@ const projectName = (path: string): string => (path.split(/[\\/]/).pop() ?? path
 
 const needDesktop = (): boolean => {
   if (window.vcs) return false
-  useStore.getState().showToast('项目需要桌面版（网页版读不到文件在磁盘上的位置）')
+  useStore.getState().showToast(tr('project.desktopOnly'))
   return true
 }
 
@@ -245,19 +246,19 @@ export async function saveProject(opts: { as?: boolean; auto?: boolean } = {}): 
   const s = useStore.getState()
   if (needDesktop()) return false
   if (!hasContent(s) && !(opts.auto && s.project)) {
-    s.showToast('还没有素材，无需保存')
+    s.showToast(tr('project.nothingToSave'))
     return false
   }
   const { project, skipped } = buildProject(s)
-  const base = s.project?.name ?? (s.dataset ? s.dataset.methods.map((m) => m.name).slice(0, 3).join('-') : (s.tracks[0]?.name.replace(/\.[^.]+$/, '') ?? '项目'))
+  const base = s.project?.name ?? (s.dataset ? s.dataset.methods.map((m) => m.name).slice(0, 3).join('-') : (s.tracks[0]?.name.replace(/\.[^.]+$/, '') ?? tr('files.project')))
   const target = opts.as ? null : (s.project?.path ?? null)
   useStore.setState({ saveStatus: 'saving' })
   let path: string | null
   try {
-    path = await window.vcs!.saveProject(project, target, `${base}${s.project ? '' : '-对比'}.vcsproj`)
+    path = await window.vcs!.saveProject(project, target, `${base}${s.project ? '' : tr('files.projectSuffix')}.vcsproj`)
   } catch (e) {
     useStore.setState({ saveStatus: 'error' })
-    if (!opts.auto || s.saveStatus !== 'error') s.showToast(`保存失败：${e instanceof Error ? e.message : e}`)
+    if (!opts.auto || s.saveStatus !== 'error') s.showToast(tr('project.saveFailed', { error: e instanceof Error ? e.message : String(e) }))
     return false
   }
   if (!path) {
@@ -268,7 +269,7 @@ export async function saveProject(opts: { as?: boolean; auto?: boolean } = {}): 
   if (!target) {
     // A quick compare that became a project no longer needs restoring from the start page.
     if (!s.project) void window.vcs!.clearSession()
-    s.showToast(`项目已保存：${path}\n之后的修改会自动保存${skipped.length ? `\n未保存（不在磁盘上）：${skipped.join('、')}` : ''}`)
+    s.showToast(tr('project.saved', { path }) + (skipped.length ? tr('project.notSaved', { list: skipped.join(', ') }) : ''))
     void refreshRecent()
   }
   return true
@@ -280,7 +281,7 @@ export async function openProject(): Promise<void> {
   try {
     opened = await window.vcs!.openProject()
   } catch (e) {
-    useStore.getState().showToast(`无法打开项目：${e instanceof Error ? e.message : e}`)
+    useStore.getState().showToast(tr('project.openFailed', { error: e instanceof Error ? e.message : String(e) }))
     return
   }
   if (opened) await openOpened(opened)
@@ -291,7 +292,7 @@ export async function openProjectPath(path: string): Promise<void> {
   try {
     await openOpened(await window.vcs!.readProject(path))
   } catch (e) {
-    useStore.getState().showToast(`无法打开项目：${e instanceof Error ? e.message : e}`)
+    useStore.getState().showToast(tr('project.openFailed', { error: e instanceof Error ? e.message : String(e) }))
     void refreshRecent()
   }
 }
@@ -301,7 +302,7 @@ async function openOpened(opened: OpenedProject): Promise<void> {
   await applyProject(opened)
   void refreshRecent()
   const s = useStore.getState()
-  s.showToast(opened.missing.length ? `已打开项目，${opened.missing.length} 个文件或文件夹找不到` : `已打开项目：${s.project?.name}`)
+  s.showToast(opened.missing.length ? tr('project.openedMissing', { n: opened.missing.length }) : tr('project.opened', { name: s.project?.name ?? '' }))
 }
 
 /** Starts an empty quick compare (closing the project, if any; it's already autosaved). */
@@ -328,7 +329,7 @@ export async function relinkMissing(): Promise<void> {
   const found = await window.vcs.relinkPaths(r.missing, folder)
   const n = Object.keys(found).length
   if (!n) {
-    s.showToast('这个文件夹里没有找到缺失的文件')
+    s.showToast(tr('project.relinkNone'))
     return
   }
   const swap = (p: string): string => found[p] ?? p
@@ -340,7 +341,7 @@ export async function relinkMissing(): Promise<void> {
   // Keep the current view state (the user may have changed things since opening).
   const live = buildProject(useStore.getState()).project
   await applyProject({ project: { ...project, settings: live.settings }, missing: r.missing.filter((p) => !found[p]), path: r.path })
-  useStore.getState().showToast(`已找到 ${n} 个，${r.missing.length - n ? `还缺 ${r.missing.length - n} 个` : '全部恢复'}`)
+  useStore.getState().showToast(r.missing.length - n ? tr('project.relinkSome', { n, left: r.missing.length - n }) : tr('project.relinkAll', { n }))
   if (r.path) void saveProject()
 }
 

@@ -14,10 +14,11 @@ import { Icon } from './Icon'
 import { AlignPanel } from './AlignPanel'
 import { Inspector, type Hover } from './Inspector'
 import { uvAt } from '../core/inspect'
-import { CHANNEL_LABEL } from './Toolbar'
+import { channelLabel } from './Toolbar'
 import { MetricsPanel } from './MetricsPanel'
 import { EmptyState } from './EmptyState'
 import type { TrackMeta } from '../core/types'
+import { t as tr } from '../../../shared/i18n'
 
 const SLIDER_GRAB_PX = 12
 const HAS_RVFC = typeof HTMLVideoElement !== 'undefined' && 'requestVideoFrameCallback' in HTMLVideoElement.prototype
@@ -296,14 +297,14 @@ export function Viewer({ onImport, onImportUrl }: { onImport: () => void; onImpo
           />
         )}
         {!hasTracks && !dataset && <EmptyState onImport={onImport} onImportUrl={onImportUrl} hasHidden={tracks.length > 0} />}
-        {glError && <div className="viewer-error">无法初始化 WebGL2：{glError}</div>}
+        {glError && <div className="viewer-error">{tr('viewer.webglFailed', { error: glError })}</div>}
       </div>
       {display.channel !== 'rgb' && hasTracks && (
         <div className="channel-badge">
           <Icon name="layers" size={14} />
-          正在查看：{CHANNEL_LABEL[display.channel]}
+          {tr('viewer.viewingChannel', { channel: channelLabel(display.channel) })}
           <button className="btn btn-label sm" onClick={() => useStore.getState().setDisplay({ channel: 'rgb' })} data-kbd="C">
-            恢复 RGB
+            {tr('viewer.backToRgb')}
           </button>
         </div>
       )}
@@ -429,7 +430,7 @@ function CellOverlay({
             {!blind?.hidden && <span className="chip-name">{t.name}</span>}
           </span>
         </div>
-        {maximized && <div className="cell-hint">双击返回网格</div>}
+        {maximized && <div className="cell-hint">{tr('viewer.doubleClickBack')}</div>}
       </div>
     )
   }
@@ -441,12 +442,12 @@ function CellOverlay({
       {m && <SsimGrid cell={cell} m={m} />}
       <div className="cell-top left">
         <Chip t={t} suffix={res(t)} blind={blind} />
-        {refId === t.id && !blind?.hidden && <span className="ref-tag">参考</span>}
+        {refId === t.id && !blind?.hidden && <span className="ref-tag">{tr('common.reference')}</span>}
       </div>
       <div className="cell-letter" style={{ background: blind?.hidden ? 'var(--blind)' : t.color }}>
         {blind ? `#${blind.pos.get(t.id)}` : t.label}
       </div>
-      {maximized && <div className="cell-hint">双击返回网格</div>}
+      {maximized && <div className="cell-hint">{tr('viewer.doubleClickBack')}</div>}
     </div>
   )
 }

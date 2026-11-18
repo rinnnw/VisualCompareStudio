@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon, type IconName } from './Icon'
+import { t as tr } from '../../../shared/i18n'
 
 /**
  * Icon button with a tooltip. The tooltip (and optional shortcut) is read by <TooltipLayer/> from
@@ -59,7 +60,7 @@ export function FloatPanel({
         <Icon name={icon} size={15} className="fp-icon" />
         <h3>{title}</h3>
         <div className="fp-extra">{extra}</div>
-        {onClose && <IconButton icon="close" tip="关闭" onClick={onClose} className="fp-close" />}
+        {onClose && <IconButton icon="close" tip={tr('common.close')} onClick={onClose} className="fp-close" />}
       </header>
       <div className="fp-body">{children}</div>
     </section>

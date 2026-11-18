@@ -40,7 +40,8 @@ const api: VcsApi = {
   exportCancel: (id) => ipcRenderer.invoke('export:cancel', id),
   showItemInFolder: (path) => ipcRenderer.send('shell:show-item', path),
   iqaAssets: () => ipcRenderer.invoke('iqa:assets'),
-  figurePdf: (svg, width, height) => ipcRenderer.invoke('figure:pdf', svg, width, height)
+  figurePdf: (svg, width, height) => ipcRenderer.invoke('figure:pdf', svg, width, height),
+  setLanguage: (lang) => ipcRenderer.send('app:set-language', lang)
 }
 
 contextBridge.exposeInMainWorld('vcs', api)

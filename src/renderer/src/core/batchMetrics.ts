@@ -12,6 +12,7 @@ import type { Alignment } from './types'
 import type { PaperOptions } from './metrics'
 import type { PaperRequest, PaperResponse } from './metrics.worker'
 import MetricsWorker from './metrics.worker?worker&inline'
+import { t as tr } from '../../../shared/i18n'
 
 export interface BatchOptions extends PaperOptions {
   metrics: { psnr: boolean; ssim: boolean; lpips: boolean; niqe: boolean; de: boolean }
@@ -32,11 +33,11 @@ const MAX_PIXELS = 16_000_000
 const basename = (p: string): string => p.split(/[\\/]/).pop() ?? p
 
 export function describeOptions(o: BatchOptions): string {
-  const parts = [o.channel === 'y' ? 'PSNR/SSIM：Y 通道（BT.601，同 BasicSR）' : 'PSNR/SSIM：RGB']
-  if (o.crop) parts.push(`裁边 ${o.crop} px`)
-  if (o.metrics.lpips) parts.push('LPIPS：AlexNet v0.1')
-  if (o.metrics.niqe) parts.push('NIQE：pyiqa')
-  if (o.useAlignment) parts.push('使用对齐')
+  const parts = [o.channel === 'y' ? tr('batch.yChannel') : tr('batch.rgb')]
+  if (o.crop) parts.push(tr('batch.crop', { n: o.crop }))
+  if (o.metrics.lpips) parts.push(tr('batch.lpips'))
+  if (o.metrics.niqe) parts.push(tr('batch.niqe'))
+  if (o.useAlignment) parts.push(tr('batch.aligned'))
   return parts.join(' · ')
 }
 
@@ -83,7 +84,7 @@ export async function runBatch(
           })
         )
         if ([...loaded.values()].some((l) => l.meta.kind === 'video')) {
-          progress.skipped.push(`${sample.key}（视频暂不支持批量计算）`)
+          progress.skipped.push(tr('metricsTable.skipVideo', { key: sample.key }))
           continue
         }
         const row: MetricsTable['values'][string] = {}
@@ -125,7 +126,7 @@ export async function runBatch(
         }
         await Promise.all(tasks)
       } catch (e) {
-        progress.skipped.push(`${sample.key}：${e instanceof Error ? e.message : e}`)
+        progress.skipped.push(`${sample.key}: ${e instanceof Error ? e.message : String(e)}`)
       } finally {
         for (const l of loaded.values()) disposeLoaded(l)
         progress.done++

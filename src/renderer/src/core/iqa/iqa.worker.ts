@@ -2,6 +2,7 @@
 import * as ort from 'onnxruntime-web/wasm'
 import { niqe } from './niqe'
 import { Lpips } from './lpips'
+import { t as tr } from '../../../../shared/i18n'
 
 /** Messages to the IQA worker. Tasks run one at a time; `cancel` drops queued tasks of older generations. */
 export type IqaRequest =
@@ -18,7 +19,7 @@ let minGeneration = 0
 let chain: Promise<void> = Promise.resolve()
 
 function lpipsNet(): Promise<Lpips> {
-  if (!assets) return Promise.reject(new Error('LPIPS 模型未加载'))
+  if (!assets) return Promise.reject(new Error(tr('importing.lpipsNotLoaded')))
   if (!net) {
     ort.env.wasm.wasmBinary = assets.wasm
     ort.env.wasm.numThreads = 1

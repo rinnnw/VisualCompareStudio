@@ -1,6 +1,7 @@
 import { loadVideo, proxyRegistry } from './media'
 import { activeTracks } from './modes'
 import { useStore } from '../store'
+import { t as tr } from '../../../shared/i18n'
 
 /** Above this many simultaneous videos, the panel suggests proxy playback. */
 export const PROXY_SUGGEST_AT = 5
@@ -13,7 +14,7 @@ export async function enableProxies(): Promise<void> {
   const s = useStore.getState()
   const vcs = window.vcs
   if (!vcs) {
-    s.showToast('代理播放需要桌面版')
+    s.showToast(tr('importing.proxyDesktop'))
     return
   }
   const todo = activeTracks(s.tracks).filter((t) => t.kind === 'video' && t.path && t.height > 540 && !proxyRegistry.has(t.id))
@@ -30,7 +31,7 @@ export async function enableProxies(): Promise<void> {
     })
   )
   useStore.getState().setUseProxies(true)
-  if (failed.length) useStore.getState().showToast(`以下文件无法生成代理：${failed.join('、')}`)
+  if (failed.length) useStore.getState().showToast(tr('importing.proxyFailed', { list: failed.join(', ') }))
 }
 
 export function disableProxies(): void {

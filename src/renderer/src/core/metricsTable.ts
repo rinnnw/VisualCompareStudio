@@ -3,6 +3,7 @@
  * CSV, with summaries for tables, figures and LaTeX.
  */
 import { containsKey, stem, type Dataset } from './dataset'
+import { t as tr } from '../../../shared/i18n'
 
 export interface MetricDef {
   key: string
@@ -66,7 +67,7 @@ const KNOWN: Record<string, { higherBetter: boolean; fullReference: boolean; dig
   flops: { higherBetter: false, fullReference: false, digits: 2 }
 }
 
-const norm = (s: string): string => s.toLowerCase().replace(/[\s_\-./()（）↑↓%]+/g, '')
+const norm = (s: string): string => s.toLowerCase().replace(/[\s_\-./()（）↑↓%]+/g, '') // i18n-ok: full-width brackets in user CSVs
 
 /** Imported metric definition from a column name ("PSNR↑", "LPIPS (alex)", "MUSIQ"…). */
 export function importedMetric(name: string): MetricDef {
@@ -235,8 +236,8 @@ export function parseCsv(text: string): string[][] {
   return rows.map((r) => r.map((c) => c.trim())).filter((r) => r.some((c) => c !== ''))
 }
 
-const SAMPLE_COL = /^(sample|image|img|file|filename|name|image_?name|img_?name|id|样本|图像|图片|文件|文件名)$/i
-const METHOD_COL = /^(method|methods|model|models|algorithm|approach|net|network|方法|模型|算法)$/i
+const SAMPLE_COL = /^(sample|image|img|file|filename|name|image_?name|img_?name|id|样本|图像|图片|文件|文件名)$/i // i18n-ok: CSV headers in either language
+const METHOD_COL = /^(method|methods|model|models|algorithm|approach|net|network|方法|模型|算法)$/i // i18n-ok: CSV headers in either language
 
 export interface CsvImport {
   metrics: MetricDef[]
@@ -260,7 +261,7 @@ const numberOf = (s: string): number => {
  */
 export function importCsv(text: string, ds: Dataset): CsvImport {
   const rows = parseCsv(text)
-  if (rows.length < 2) throw new Error('CSV 至少需要表头和一行数据')
+  if (rows.length < 2) throw new Error(tr('csv.tooShort'))
   const head = rows[0]
   const body = rows.slice(1)
   const methodIndex = new Map<string, string>()
@@ -305,7 +306,7 @@ export function importCsv(text: string, ds: Dataset): CsvImport {
       let sample: string | undefined = SUMMARY_KEY
       if (layout === 'tidy') {
         const label = r[sCol] ?? ''
-        if (/^(mean|avg|average|平均|均值)$/i.test(label)) sample = SUMMARY_KEY
+        if (/^(mean|avg|average|平均|均值)$/i.test(label)) sample = SUMMARY_KEY // i18n-ok: CSV rows in either language
         else sample = sampleOf(label)
         if (!sample) {
           if (label) unmatchedSamples.add(label)
@@ -338,7 +339,7 @@ export function importCsv(text: string, ds: Dataset): CsvImport {
       .filter((c): c is { i: number; method: string; metric: string } => c !== null)
     for (const r of body) {
       const label = r[sc] ?? ''
-      const sample = /^(mean|avg|average|平均|均值)$/i.test(label) ? SUMMARY_KEY : sampleOf(label)
+      const sample = /^(mean|avg|average|平均|均值)$/i.test(label) ? SUMMARY_KEY : sampleOf(label) // i18n-ok: CSV rows in either language
       if (!sample) {
         if (label) unmatchedSamples.add(label)
         continue
@@ -347,7 +348,7 @@ export function importCsv(text: string, ds: Dataset): CsvImport {
       for (const c of cols) put(sample, c.method, c.metric, r[c.i] ?? '')
     }
   }
-  if (!metrics.size) throw new Error('没有找到能匹配的数值列：请确认方法名和数据集里的方法名一致')
+  if (!metrics.size) throw new Error(tr('csv.noMatch'))
   return {
     metrics: [...metrics.values()],
     values,

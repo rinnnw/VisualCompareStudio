@@ -1,24 +1,25 @@
 import { useStore } from '../store'
 import { FloatPanel } from './ui'
+import { t as tr } from '../../../shared/i18n'
 
 /** Floating controls + legend for the difference heatmap. */
 export function DiffPanel(): React.JSX.Element {
   const diff = useStore((s) => s.diff)
   const setDiff = useStore((s) => s.setDiff)
-  const scaleMax = diff.metric === 'perceptual' ? `ΔE ${(100 / diff.amp).toFixed(1)}` : `${Math.round(255 / diff.amp)} 级`
+  const scaleMax = diff.metric === 'perceptual' ? `ΔE ${(100 / diff.amp).toFixed(1)}` : tr('diff.levels', { n: Math.round(255 / diff.amp) })
 
   return (
-    <FloatPanel icon="diff" title="差异热力图" className="diff-panel">
+    <FloatPanel icon="diff" title={tr('diff.title')} className="diff-panel">
       <div className="seg full">
-        <button className={`seg-btn${diff.metric === 'perceptual' ? ' on' : ''}`} onClick={() => setDiff({ metric: 'perceptual' })} data-tip="CIEDE2000 感知色差，接近人眼感受">
-          感知 ΔE2000
+        <button className={`seg-btn${diff.metric === 'perceptual' ? ' on' : ''}`} onClick={() => setDiff({ metric: 'perceptual' })} data-tip={tr('diff.perceptualTip')}>
+          {tr('diff.perceptual')}
         </button>
-        <button className={`seg-btn${diff.metric === 'absolute' ? ' on' : ''}`} onClick={() => setDiff({ metric: 'absolute' })} data-tip="RGB 通道的最大绝对差">
-          绝对 RGB
+        <button className={`seg-btn${diff.metric === 'absolute' ? ' on' : ''}`} onClick={() => setDiff({ metric: 'absolute' })} data-tip={tr('diff.absoluteTip')}>
+          {tr('diff.absolute')}
         </button>
       </div>
       <label>
-        <span>放大</span>
+        <span>{tr('diff.amp')}</span>
         <input
           type="range"
           min={0}
@@ -30,7 +31,7 @@ export function DiffPanel(): React.JSX.Element {
         <output>{diff.amp.toFixed(1)}×</output>
       </label>
       <label>
-        <span>阈值</span>
+        <span>{tr('diff.threshold')}</span>
         <input
           type="range"
           min={0}
@@ -42,7 +43,7 @@ export function DiffPanel(): React.JSX.Element {
         <output>{Math.round(diff.threshold * 100)}%</output>
       </label>
       <label>
-        <span>不透明度</span>
+        <span>{tr('diff.opacity')}</span>
         <input
           type="range"
           min={0}

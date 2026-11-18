@@ -103,6 +103,9 @@ export interface RecentProject {
   name: string
   openedAt: string
   summary: string
+  /** Counts behind the summary (newer entries), so it can be shown in the current language. */
+  methods?: number
+  tracks?: number
   missing?: boolean
 }
 
@@ -158,6 +161,8 @@ export interface VcsApi {
   showItemInFolder: (path: string) => void
   /** LPIPS ONNX model and the onnxruntime wasm binary (shipped with the app). */
   iqaAssets: () => Promise<{ model: ArrayBuffer; wasm: ArrayBuffer }>
+  /** Language for dialogs, errors and job labels from the main process. */
+  setLanguage: (lang: 'zh' | 'en') => void
   /** Prints an SVG figure to a one-page PDF of the same size (px at 96 dpi). */
   figurePdf: (svg: string, width: number, height: number) => Promise<ArrayBuffer>
 }

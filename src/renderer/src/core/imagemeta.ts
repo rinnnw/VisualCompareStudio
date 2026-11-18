@@ -53,7 +53,7 @@ export async function readPngText(bytes: Uint8Array): Promise<Record<string, str
 }
 
 export interface GenerationInfo {
-  source: 'Stable Diffusion WebUI' | 'ComfyUI' | 'NovelAI' | 'Midjourney / 其他'
+  source: 'Stable Diffusion WebUI' | 'ComfyUI' | 'NovelAI' | 'Midjourney / other'
   prompt: string | null
   negative: string | null
   /** Settings such as Steps, Sampler, CFG scale, Seed, Model. */
@@ -151,7 +151,7 @@ export function findGeneration(pngText: Record<string, string>, exif: Record<str
   const comment = exif?.['UserComment'] ?? exif?.['userComment'] ?? exif?.['ImageDescription'] ?? exif?.['description']
   const text = typeof comment === 'string' ? comment : comment instanceof Uint8Array ? decodeUserComment(comment) : null
   if (text && /Steps: \d+/.test(text)) return parseA1111(text)
-  if (text && text.length > 20) return { source: 'Midjourney / 其他', prompt: text, negative: null, settings: [], raw: text }
+  if (text && text.length > 20) return { source: 'Midjourney / other', prompt: text, negative: null, settings: [], raw: text }
   return null
 }
 

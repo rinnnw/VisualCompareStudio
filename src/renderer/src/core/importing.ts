@@ -1,16 +1,18 @@
 import { loadSources, pastedName, sourceFromUrl, type SourceInput } from './media'
 import { useStore } from '../store'
 import { openProjectPath } from './project'
+import { t as tr } from '../../../shared/i18n'
 
 export async function importSources(inputs: SourceInput[]): Promise<void> {
   if (inputs.length === 0) return
   const s = useStore.getState()
-  s.showToast(`正在导入 ${inputs.length} 个文件…`)
+  const busy = tr('importing.importing', { n: inputs.length })
+  s.showToast(busy)
   const { tracks, errors } = await loadSources(inputs, useStore.getState().tracks)
   useStore.getState().addTracks(tracks)
   const after = useStore.getState()
   if (errors.length) after.showToast(errors.join('\n'))
-  else if (after.toast?.startsWith('正在导入')) after.showToast(null)
+  else if (after.toast === busy) after.showToast(null)
 }
 
 export function importFiles(files: File[]): Promise<void> {
@@ -28,7 +30,7 @@ export async function importUrls(urls: string[]): Promise<void> {
       inputs.push(await sourceFromUrl(url))
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
-      errors.push(`${url}：${window.vcs ? msg : `${msg}（网页版受跨域限制，桌面版可直接下载）`}`)
+      errors.push(`${url}: ${window.vcs ? msg : tr('importing.corsHint', { msg })}`)
     }
   }
   if (errors.length) s.showToast(errors.join('\n'))
@@ -53,7 +55,7 @@ export async function importClipboard(data?: DataTransfer | null): Promise<boole
       }
       if (!files.length) text = await navigator.clipboard.readText()
     } catch {
-      useStore.getState().showToast('无法读取剪贴板，请直接按 Ctrl/⌘ + V')
+      useStore.getState().showToast(tr('importing.clipboardDenied'))
       return false
     }
   }
@@ -69,7 +71,7 @@ export async function importClipboard(data?: DataTransfer | null): Promise<boole
     await importUrls(urls)
     return true
   }
-  if (!data) useStore.getState().showToast('剪贴板里没有图片、文件或网址')
+  if (!data) useStore.getState().showToast(tr('importing.clipboardEmpty'))
   return false
 }
 
@@ -82,7 +84,7 @@ export async function importFolders(paths?: string[]): Promise<void> {
   const vcs = window.vcs
   const s = useStore.getState()
   if (!vcs) {
-    s.showToast('数据集模式需要桌面版')
+    s.showToast(tr('importing.datasetDesktop'))
     return
   }
   const folders = paths ?? (await vcs.pickFolders())
@@ -93,7 +95,7 @@ export async function importFolders(paths?: string[]): Promise<void> {
   }
   scans = scans.filter((f) => f.files.length > 0)
   if (scans.length === 0) {
-    s.showToast('这些文件夹里没有找到图片或视频')
+    s.showToast(tr('importing.noMediaInFolders'))
     return
   }
   s.setDatasetDialog(scans.map(({ folder, name, files }) => ({ folder, name, files })))

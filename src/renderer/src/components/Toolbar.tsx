@@ -8,22 +8,17 @@ import { oneToOneZoom } from '../core/view'
 import type { DisplaySettings, ViewMode } from '../core/types'
 import { Icon, type IconName } from './Icon'
 import { IconButton } from './ui'
+import { t as tr } from '../../../shared/i18n'
 
-export const CHANNEL_LABEL: Record<DisplaySettings['channel'], string> = {
-  rgb: 'RGB',
-  r: 'R 通道',
-  g: 'G 通道',
-  b: 'B 通道',
-  a: 'Alpha 通道',
-  luma: '亮度'
-}
-const BG_LABEL: Record<DisplaySettings['background'], string> = { checker: '棋盘格', black: '黑色', white: '白色' }
+export const CHANNELS: DisplaySettings['channel'][] = ['rgb', 'r', 'g', 'b', 'a', 'luma']
+const BACKGROUNDS: DisplaySettings['background'][] = ['checker', 'black', 'white']
+export const channelLabel = (c: DisplaySettings['channel']): string => tr(`channels.${c}`)
 
-const MODES: { mode: ViewMode; label: string; icon: IconName; key: string }[] = [
-  { mode: 'grid', label: '网格', icon: 'grid', key: 'G' },
-  { mode: 'side', label: '并排', icon: 'side', key: 'S' },
-  { mode: 'slider', label: '滑块', icon: 'slider', key: 'V' },
-  { mode: 'difference', label: '差异', icon: 'diff', key: 'D' }
+const MODES: { mode: ViewMode; icon: IconName; key: string }[] = [
+  { mode: 'grid', icon: 'grid', key: 'G' },
+  { mode: 'side', icon: 'side', key: 'S' },
+  { mode: 'slider', icon: 'slider', key: 'V' },
+  { mode: 'difference', icon: 'diff', key: 'D' }
 ]
 
 type MenuItem =
@@ -108,7 +103,7 @@ export function Menu({
   )
 }
 
-const STATUS_TEXT: Record<string, string> = { dirty: '有未保存的修改', saving: '正在保存…', saved: '已自动保存', error: '保存失败', idle: '' }
+const statusText = (st: string): string => (st === 'idle' ? '' : tr(`toolbar.saveStatus.${st as 'dirty' | 'saving' | 'saved' | 'error'}`))
 
 /** Project / quick-compare switcher next to the brand. */
 function ProjectMenu(): React.JSX.Element {
@@ -118,18 +113,18 @@ function ProjectMenu(): React.JSX.Element {
   return (
     <div className={`project-chip status-${s.project ? s.saveStatus : 'quick'}`} data-testid="project-chip">
       <Menu
-        label={s.project ? s.project.name : '快速对比'}
+        label={s.project ? s.project.name : tr('toolbar.quickCompare')}
         icon={s.project ? 'folder' : 'bolt'}
-        tip={s.project ? `${s.project.path}${STATUS_TEXT[s.saveStatus] ? `\n${STATUS_TEXT[s.saveStatus]}` : ''}` : '快速对比：不需要建项目，关闭后可从开始页恢复'}
+        tip={s.project ? `${s.project.path}${statusText(s.saveStatus) ? `\n${statusText(s.saveStatus)}` : ''}` : tr('toolbar.quickCompareTip')}
         align="left"
         items={[
-          { label: '新建快速对比', icon: 'plus', onClick: () => void newQuickCompare(), disabled: empty && !s.project },
-          { label: '打开项目…', icon: 'folder', hint: `${MOD}+Shift+O`, onClick: () => void openProject() },
+          { label: tr('toolbar.newQuickCompare'), icon: 'plus', onClick: () => void newQuickCompare(), disabled: empty && !s.project },
+          { label: tr('toolbar.openProject'), icon: 'folder', hint: `${MOD}+Shift+O`, onClick: () => void openProject() },
           s.project
-            ? { label: '另存为…', icon: 'save', hint: `${MOD}+Shift+S`, onClick: () => void saveProject({ as: true }), disabled: empty }
-            : { label: '保存为项目…', icon: 'save', hint: `${MOD}+S`, onClick: () => void saveProject(), disabled: empty },
+            ? { label: tr('toolbar.saveAs'), icon: 'save', hint: `${MOD}+Shift+S`, onClick: () => void saveProject({ as: true }), disabled: empty }
+            : { label: tr('toolbar.saveAsProject'), icon: 'save', hint: `${MOD}+S`, onClick: () => void saveProject(), disabled: empty },
           ...(recent.length
-            ? [{ section: '最近项目' }, ...recent.map((r) => ({ label: r.name, icon: 'folder' as const, onClick: () => void openProjectPath(r.path) }))]
+            ? [{ section: tr('toolbar.recentProjects') }, ...recent.map((r) => ({ label: r.name, icon: 'folder' as const, onClick: () => void openProjectPath(r.path) }))]
             : [])
         ]}
       />
@@ -184,17 +179,17 @@ export function Toolbar({
 
       <ProjectMenu />
 
-      <nav className="seg modes" aria-label="对比模式">
+      <nav className="seg modes" aria-label={tr('toolbar.modesLabel')}>
         {MODES.map((m) => {
           const disabled = !available[m.mode]
           const tip =
             m.mode === 'slider' && disabled
               ? n > 2
-                ? `滑块只比较两路：${MOD} + 点击任意两格进入`
-                : '至少需要两路素材'
+                ? tr('toolbar.sliderOnlyTwo', { mod: MOD })
+                : tr('toolbar.needTwo')
               : m.mode === 'difference' && disabled
-                ? '至少需要两路素材'
-                : m.label
+                ? tr('toolbar.needTwo')
+                : tr(`modes.${m.mode}`)
           return (
             <button
               key={m.mode}
@@ -206,7 +201,7 @@ export function Toolbar({
               onClick={() => s.setMode(m.mode)}
             >
               <Icon name={m.icon} />
-              <span className="btn-text">{m.label}</span>
+              <span className="btn-text">{tr(`modes.${m.mode}`)}</span>
             </button>
           )
         })}
@@ -214,12 +209,12 @@ export function Toolbar({
 
       <div className="context">
         {(resolved === 'grid' || resolved === 'difference') && n > 1 && (
-          <label className="select" data-tip="网格列数">
-            <select value={s.gridCols} onChange={(e) => s.setGridCols(Number(e.target.value))} aria-label="网格列数">
-              <option value={0}>自动列数</option>
+          <label className="select" data-tip={tr('toolbar.gridColumns')}>
+            <select value={s.gridCols} onChange={(e) => s.setGridCols(Number(e.target.value))} aria-label={tr('toolbar.gridColumns')}>
+              <option value={0}>{tr('toolbar.autoColumns')}</option>
               {[1, 2, 3, 4, 5, 6].map((c) => (
                 <option key={c} value={c}>
-                  {c} 列
+                  {tr('toolbar.columns', { n: c })}
                 </option>
               ))}
             </select>
@@ -227,41 +222,41 @@ export function Toolbar({
           </label>
         )}
         {pairActive && (
-          <button className="btn btn-label pill" onClick={s.exitTransient} data-tip="回到之前的模式" data-kbd="Esc">
+          <button className="btn btn-label pill" onClick={s.exitTransient} data-tip={tr('toolbar.backTip')} data-kbd="Esc">
             <Icon name="back" />
-            <span className="btn-text">返回{s.modeBeforePair === 'side' ? '并排' : s.modeBeforePair === 'difference' ? '差异' : '网格'}</span>
+            <span className="btn-text">{tr('toolbar.back', { mode: tr(`modes.${s.modeBeforePair === 'side' || s.modeBeforePair === 'difference' ? s.modeBeforePair : 'grid'}`) })}</span>
           </button>
         )}
         {(resolved === 'difference' || s.alignOpen) && refTrack && (
-          <span className="ref-chip" data-tip="差异、指标和对齐都以参考轨道为基准；在素材列表点星标更换">
+          <span className="ref-chip" data-tip={tr('toolbar.referenceTip')}>
             <Icon name="star" size={13} />
-            参考
+            {tr('common.reference')}
             <span className="badge" style={{ background: blindHidden ? 'var(--blind)' : refTrack.color }}>
               {blindHidden ? '?' : refTrack.label}
             </span>
             {!blindHidden && <span className="ref-name">{refTrack.name}</span>}
           </span>
         )}
-        {s.selection.length === 1 && <span className="hint">再 {MOD} + 点击一格进入滑块对比</span>}
+        {s.selection.length === 1 && <span className="hint">{tr('toolbar.pairHint', { mod: MOD })}</span>}
       </div>
 
       <div className="tools">
         <Menu
-          label={s.display.channel === 'rgb' ? '显示' : CHANNEL_LABEL[s.display.channel]}
+          label={s.display.channel === 'rgb' ? tr('toolbar.display') : channelLabel(s.display.channel)}
           icon="layers"
-          tip="通道和透明背景"
+          tip={tr('toolbar.displayTip')}
           kbd="C"
           className={s.display.channel !== 'rgb' ? 'on' : ''}
           items={[
-            { section: '通道' },
-            ...(Object.keys(CHANNEL_LABEL) as DisplaySettings['channel'][]).map((c) => ({
-              label: CHANNEL_LABEL[c],
+            { section: tr('toolbar.channelSection') },
+            ...CHANNELS.map((c) => ({
+              label: channelLabel(c),
               checked: s.display.channel === c,
               onClick: () => s.setDisplay({ channel: c })
             })),
-            { section: '透明区域背景' },
-            ...(Object.keys(BG_LABEL) as DisplaySettings['background'][]).map((b) => ({
-              label: BG_LABEL[b],
+            { section: tr('toolbar.backgroundSection') },
+            ...BACKGROUNDS.map((b) => ({
+              label: tr(`backgrounds.${b}`),
               checked: s.display.background === b,
               onClick: () => s.setDisplay({ background: b })
             }))
@@ -269,8 +264,8 @@ export function Toolbar({
         />
         <IconButton
           icon="pipette"
-          label="取色"
-          tip="像素检查：悬停查看每一路同一位置的像素值和放大镜"
+          label={tr('toolbar.pick')}
+          tip={tr('toolbar.pickTip')}
           kbd="P"
           active={s.inspectorOn}
           disabled={n === 0}
@@ -279,9 +274,9 @@ export function Toolbar({
         />
         <IconButton
           icon="align"
-          label="对齐"
-          tip={Object.keys(s.alignments).length && !s.alignOn ? '对齐已关闭（按 A 恢复）' : '自动对齐裁切、缩放、平移或轻微旋转过的画面'}
-          kbd={Object.keys(s.alignments).length ? 'A 开关' : undefined}
+          label={tr('toolbar.align')}
+          tip={Object.keys(s.alignments).length && !s.alignOn ? tr('toolbar.alignOffTip') : tr('toolbar.alignTip')}
+          kbd={Object.keys(s.alignments).length ? tr('toolbar.alignKbd') : undefined}
           active={s.alignOpen}
           className={Object.keys(s.alignments).length > 0 && !s.alignOn ? 'has-dot' : ''}
           disabled={n < 2}
@@ -290,24 +285,24 @@ export function Toolbar({
         />
         <IconButton
           icon="chart"
-          label="指标"
-          tip="PSNR / SSIM / 色差"
+          label={tr('toolbar.metrics')}
+          tip={tr('toolbar.metricsTip')}
           kbd="I"
           active={s.metricsOpen}
           onClick={() => s.setMetricsOpen(!s.metricsOpen)}
           data-testid="metrics-toggle"
         />
         {!s.blind.on ? (
-          <IconButton icon="blind" label="盲测" tip="打乱顺序并隐藏文件名，评估后再揭晓" kbd="B" disabled={n < 2} onClick={s.startBlind} data-testid="blind-start" />
+          <IconButton icon="blind" label={tr('toolbar.blind')} tip={tr('toolbar.blindTip')} kbd="B" disabled={n < 2} onClick={s.startBlind} data-testid="blind-start" />
         ) : !s.blind.revealed ? (
-          <IconButton icon="eye" label="揭晓" tip="显示每一格对应的文件" kbd="B" active onClick={s.revealBlind} data-testid="blind-reveal" />
+          <IconButton icon="eye" label={tr('toolbar.reveal')} tip={tr('toolbar.revealTip')} kbd="B" active onClick={s.revealBlind} data-testid="blind-reveal" />
         ) : (
-          <IconButton icon="close" label="结束盲测" tip="恢复原始顺序" kbd="B" active onClick={s.stopBlind} />
+          <IconButton icon="close" label={tr('toolbar.endBlind')} tip={tr('toolbar.endBlindTip')} kbd="B" active onClick={s.stopBlind} />
         )}
         <IconButton
           icon="info"
-          label="信息"
-          tip="文件信息、EXIF、生成参数和直方图"
+          label={tr('toolbar.info')}
+          tip={tr('toolbar.infoTip')}
           kbd="N"
           active={s.infoOpen}
           disabled={s.tracks.length === 0}
@@ -321,43 +316,43 @@ export function Toolbar({
       <div className="tools">
         <IconButton
           icon="image"
-          tip="对比图：行 = 样本、列 = 方法，局部放大、指标，导出 PNG / SVG / PDF / PPTX"
+          tip={tr('toolbar.figureTip')}
           disabled={n === 0 && !s.dataset}
           onClick={() => s.setFigureOpen(true)}
           data-testid="figure-open"
         />
-        <IconButton icon="download" tip="导出视频或截图" kbd={`${MOD}+E`} disabled={n === 0} onClick={onExport} data-testid="export-open" />
+        <IconButton icon="download" tip={tr('toolbar.exportTip')} kbd={`${MOD}+E`} disabled={n === 0} onClick={onExport} data-testid="export-open" />
       </div>
 
       <span className="divider" />
 
-      <div className="zoom" role="group" aria-label="缩放">
-        <IconButton icon="zoomOut" tip="缩小" kbd="−" onClick={() => zoomBy(1 / 1.25)} />
-        <button className="zoom-val" onClick={s.resetView} data-tip="适应窗口" data-kbd="0">
+      <div className="zoom" role="group" aria-label={tr('toolbar.zoom')}>
+        <IconButton icon="zoomOut" tip={tr('toolbar.zoomOut')} kbd="−" onClick={() => zoomBy(1 / 1.25)} />
+        <button className="zoom-val" onClick={s.resetView} data-tip={tr('toolbar.fit')} data-kbd="0">
           {Math.round(s.view.zoom * 100)}%
         </button>
-        <IconButton icon="zoomIn" tip="放大" kbd="+" onClick={() => zoomBy(1.25)} />
-        <button className="btn btn-icon txt" onClick={oneToOne} data-tip="1:1 像素" data-kbd="1">
+        <IconButton icon="zoomIn" tip={tr('toolbar.zoomIn')} kbd="+" onClick={() => zoomBy(1.25)} />
+        <button className="btn btn-icon txt" onClick={oneToOne} data-tip={tr('toolbar.oneToOne')} data-kbd="1">
           1:1
         </button>
       </div>
 
       <div className="split">
-        <button className="btn btn-label primary" onClick={onImport} data-tip="导入文件，也可以直接拖入窗口" data-kbd={`${MOD}+O`}>
+        <button className="btn btn-label primary" onClick={onImport} data-tip={tr('toolbar.importTip')} data-kbd={`${MOD}+O`}>
           <Icon name="plus" />
-          <span className="btn-text">导入</span>
+          <span className="btn-text">{tr('toolbar.import')}</span>
         </button>
         <Menu
           label=""
           icon="chevron"
-          tip="更多导入方式"
+          tip={tr('toolbar.moreImport')}
           className="primary"
           items={[
-            { label: '选择文件…', icon: 'upload', hint: `${MOD}+O`, onClick: onImport },
-            { label: '从剪贴板粘贴', icon: 'paste', hint: `${MOD}+V`, onClick: () => void importClipboard() },
-            { label: '从网址导入…', icon: 'link', onClick: onImportUrl },
-            { section: '数据集' },
-            { label: '导入文件夹（每个文件夹一种方法）…', icon: 'dataset', hint: `${MOD}+Shift+D`, onClick: onImportFolders, disabled: !window.vcs }
+            { label: tr('toolbar.chooseFiles'), icon: 'upload', hint: `${MOD}+O`, onClick: onImport },
+            { label: tr('toolbar.paste'), icon: 'paste', hint: `${MOD}+V`, onClick: () => void importClipboard() },
+            { label: tr('toolbar.fromUrl'), icon: 'link', onClick: onImportUrl },
+            { section: tr('toolbar.datasetSection') },
+            { label: tr('toolbar.importFolders'), icon: 'dataset', hint: `${MOD}+Shift+D`, onClick: onImportFolders, disabled: !window.vcs }
           ]}
         />
       </div>

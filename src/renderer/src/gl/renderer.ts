@@ -1,6 +1,7 @@
 import { FRAG_DIFF, FRAG_SINGLE, FRAG_SLIDER, VERT } from './shaders'
 import type { Cell, DiffSettings, DisplaySettings, Rect } from '../core/types'
 import { IDENTITY, type Affine } from '../core/alignmath'
+import { t as tr } from '../../../shared/i18n'
 
 /** Anything that can be uploaded as a frame: a playing / paused element or a decoded VideoFrame. */
 export type TexSource = HTMLVideoElement | HTMLImageElement | VideoFrame
@@ -65,7 +66,7 @@ export class GLRenderer {
 
   constructor(private canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: true })
-    if (!gl) throw new Error('WebGL2 不可用')
+    if (!gl) throw new Error(tr('viewer.noWebgl'))
     this.gl = gl
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
