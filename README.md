@@ -142,7 +142,7 @@ npm run dist:win     # Windows 安装包（nsis，x64；Windows on ARM 通过模
 
 **指标模型和参考数值**：LPIPS 的 ONNX 模型（`resources/models/lpips_alex_v0.1.onnx`）、NIQE 参数和测试用的参考数值由 `scripts/iqa/generate_references.py` 用官方 PyTorch 实现生成（导出后会和 PyTorch 结果对比）。这个脚本在 GitHub Actions 的 **IQA assets** 工作流里运行，改动 `scripts/iqa/` 或 `tests/fixtures/iqa/*.png` 时自动执行并提交结果；已有模型默认不重新导出（`REEXPORT=1` 强制）。打包时模型和 onnxruntime 的 wasm 会放进安装包的 `resources/models`。
 
-**发布新版本**：先把 `package.json` 的 `version` 改成新版本号，并写好 `.github/release-notes/v<版本号>.md`，合入 `main`。然后在 GitHub 的 Actions 页面运行 **Release builds**，分支选 `main`，在「release_tag」里填 `v<版本号>`。工作流会在 macOS 和 Windows 上打包，创建对应的标签，并发布附带安装包的 GitHub Release。release_tag 留空则只打包，安装包保存在这次运行的产物里。推送 `v*` 标签也会触发同样的发布流程。
+**发布新版本**：先把 `package.json` 的 `version` 改成新版本号，并写好 `.github/release-notes/v<版本号>.md`，合入 `main`。然后在 GitHub 的 Actions 页面运行 **Release builds**，分支选 `main`，在「release_tag」里填 `v<版本号>`。工作流会先建一个草稿 Release，macOS 和 Windows 打包完直接把安装包传进草稿，两边都成功后正式发布并创建标签；安装包不经过 Actions 的产物（artifact），所以发版本不占私有仓库的 Actions 存储额度（免费账户 0.5 GB）。中途失败会留下草稿，用同一个版本号重跑即可。release_tag 留空则只打包，安装包作为这次运行的产物保留 7 天（会占存储额度）。推送 `v*` 标签也会触发同样的发布流程。
 
 **代码签名（可选，未配置时生成未签名安装包）**
 
