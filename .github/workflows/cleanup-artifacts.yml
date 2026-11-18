@@ -1,0 +1,45 @@
+name: Clean up artifacts
+
+# Deletes stored Actions artifacts, which count against the account's Actions storage (0.5 GB on
+# free private repositories). Release installers live in GitHub Releases, not here, so nothing
+# needed is lost. Run it from the Actions tab; it also runs once when this file changes on a
+# claude/** branch.
+on:
+  workflow_dispatch:
+    inputs:
+      older_than_days:
+        description: '只删除早于这么多天的产物（0 = 全部）/ Only delete artifacts older than this many days (0 = all)'
+        required: false
+        default: '0'
+  push:
+    branches: ['claude/**']
+    paths:
+      - '.github/workflows/cleanup-artifacts.yml'
+
+permissions:
+  actions: write
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAYS: ${{ inputs.older_than_days || '0' }}
+        shell: bash
+        run: |
+          cutoff=$(date -u -d "-${DAYS} days" +%s)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | "\(.id)\t\(.name)\t\(.size_in_bytes)\t\(.created_at)\t\(.expired)"' > artifacts.tsv
+          total=0; count=0
+          while IFS=$'\t' read -r id name size created expired; do
+            [ -z "$id" ] && continue
+            if [ "$DAYS" != "0" ] && [ "$(date -u -d "$created" +%s)" -gt "$cutoff" ]; then
+              echo "keep    $name ($size bytes, $created)"; continue
+            fi
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            echo "deleted $name ($size bytes, $created, expired=$expired)"
+            total=$((total + size)); count=$((count + 1))
+          done < artifacts.tsv
+          echo "Deleted $count artifact(s), $((total / 1024 / 1024)) MB" | tee -a "$GITHUB_STEP_SUMMARY"
