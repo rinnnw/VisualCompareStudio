@@ -17,6 +17,10 @@ describe('containsKey', () => {
   it('does not match inside a longer number or word', () => {
     expect(containsKey('10', '1')).toBe(false)
     expect(containsKey('babylon', 'baby')).toBe(false)
+    // scale suffixes of LR files
+    expect(containsKey('babyx4', 'baby')).toBe(true)
+    expect(containsKey('BabyX2', 'baby')).toBe(true)
+    expect(containsKey('babyxl', 'baby')).toBe(false)
     expect(containsKey('0801', '080')).toBe(false)
   })
 })

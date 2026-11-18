@@ -29,7 +29,8 @@ export const metricsTable = {
   recompute: ['重新计算全部 {n} 个样本', (p: P) => `Recompute all ${p.n} sample${s(p.n)}`],
   stopped: ['已停止', 'stopped'],
   skipped: ['跳过 {n} 个：{list}', 'Skipped {n}: {list}'],
-  skipVideo: ['{key}（视频暂不支持批量计算）', '{key} (videos aren’t supported in batch yet)'],
+  video: ['视频', 'Video'],
+  videoTip: ['视频按每帧（或每 N 帧）计算后取平均', 'Videos are measured on every (or every Nth) frame and averaged'],
   view: ['显示', 'Show'],
   meanPerMethod: ['每种方法的平均值', 'Mean per method'],
   perSample: ['每个样本：{metric}', 'Per sample: {metric}'],
@@ -56,7 +57,8 @@ export const batch = {
   crop: ['裁边 {n} px', 'crop {n} px'],
   lpips: ['LPIPS：AlexNet v0.1', 'LPIPS: AlexNet v0.1'],
   niqe: ['NIQE：pyiqa', 'NIQE: pyiqa'],
-  aligned: ['使用对齐', 'aligned']
+  aligned: ['使用对齐', 'aligned'],
+  videoStride: ['视频每 {n} 帧', 'video: every {n} frames']
 } as const
 
 export const figure = {
@@ -120,4 +122,47 @@ export const figure = {
   pngFiles: ['PNG 图片', 'PNG image'],
   exported: ['已导出：{path}', 'Exported: {path}'],
   failed: ['导出失败：{error}', 'Export failed: {error}']
+} as const
+
+export const videoMetrics = {
+  title: ['视频指标', 'Video metrics'],
+  open: ['整段视频…', 'Whole video…'],
+  openTip: ['逐帧计算整段视频的指标，画出曲线', 'Measure every frame of the video and plot the curves'],
+  run: ['计算', 'Compute'],
+  rerun: ['重新计算', 'Recompute'],
+  stop: ['停止', 'Stop'],
+  exportCsv: ['导出 CSV', 'Export CSV'],
+  stride: ['每 {n} 帧', 'Every {n} frames'],
+  everyFrame: ['每一帧', 'Every frame'],
+  strideTip: ['每隔几帧计算一次（长视频可以先粗看）', 'Measure every Nth frame (for a quick look at long videos)'],
+  lpipsTip: ['LPIPS 较慢：每帧每路约 0.3 秒 / 百万像素', 'LPIPS is slow: about 0.3 s per megapixel per frame and track'],
+  progress: ['{done}/{total} 帧 · {w}×{h}', '{done}/{total} frames · {w}×{h}'],
+  stale: ['素材、偏移或对齐已经改变，结果可能过时', 'Tracks, offsets or alignment changed since; the results may be out of date'],
+  empty: ['点「计算」逐帧比较每一路和参考视频。', 'Click “Compute” to compare every track with the reference, frame by frame.'],
+  needVideo: ['至少需要两路素材，并且其中有视频', 'Needs at least two tracks, including a video'],
+  mean: ['平均', 'Mean'],
+  worst: ['最差', 'Worst'],
+  worstTip: ['跳到最差的那一帧', 'Jump to the worst frame'],
+  clickToSeek: ['点击曲线跳到那一帧', 'Click the curve to jump to that frame'],
+  noData: ['—', '—'],
+  csvName: ['视频指标', 'video-metrics']
+} as const
+
+export const fit = {
+  crop: ['对齐裁剪', 'Cropped'],
+  cropTip: [
+    '与参考尺寸相差几个像素：左上角对齐、像素一一对应，只比较两者都有的 {w}×{h} 区域（不缩放）',
+    'A few pixels off the reference size: matched pixel for pixel from the top-left corner, comparing only the common {w}×{h} region (no resampling)'
+  ],
+  upscale: ['bicubic ×{k}', 'bicubic ×{k}'],
+  upscaleTip: [
+    '比参考小 {k} 倍：指标按 MATLAB bicubic（与 BasicSR 一致）上采样后，在 {w}×{h} 公共区域计算',
+    '{k}× smaller than the reference: upsampled with MATLAB bicubic (as BasicSR) before measuring, on the common {w}×{h} region'
+  ],
+  scale: ['已缩放', 'Rescaled'],
+  scaleTip: [
+    '尺寸和参考不成比例，已缩放到参考尺寸比较，指标只能作参考',
+    'Its size isn’t related to the reference’s, so it was rescaled to compare; treat the metrics as approximate'
+  ],
+  samples: ['（{n} 个样本）', ' ({n} samples)']
 } as const

@@ -3,7 +3,7 @@
     "torch": "2.15.0+cpu",
     "lpips": "unknown",
     "pyiqa": "0.1.16",
-    "onnxruntime": "1.31.1"
+    "onnxruntime": "1.32.0"
   },
   "niqe": {
     "bars_blur.png": 7.077924243153277,
@@ -28,6 +28,42 @@
     "frac_ref.png|frac_x4.png": 0.15797384083271027
   },
   "lpips_onnx_max_abs_error": 2.9802322387695312e-08,
+  "geometry": {
+    "bars_crop.png": {
+      "common": [
+        400,
+        296
+      ],
+      "psnr_rgb": 22.72008447694239,
+      "ssim_rgb": 0.8459131850125527,
+      "psnr_y": 28.350586722424573,
+      "ssim_y": 0.8940864267557055
+    },
+    "bars_lr4.png": {
+      "upsampled": "bars_lr4_up.png",
+      "k": 4,
+      "common": [
+        400,
+        296
+      ],
+      "psnr_rgb": 22.30801959465433,
+      "ssim_rgb": 0.8388339135716297,
+      "psnr_y": 28.182310217586426,
+      "ssim_y": 0.8894909077250427
+    },
+    "frac_lr4.png": {
+      "upsampled": "frac_lr4_up.png",
+      "k": 4,
+      "common": [
+        384,
+        288
+      ],
+      "psnr_rgb": 22.522269810749826,
+      "ssim_rgb": 0.9201912480680282,
+      "psnr_y": 30.070639550747277,
+      "ssim_y": 0.9252714068595015
+    }
+  },
   "basicsr": {
     "bars_ref.png|bars_blur.png": {
       "psnr_rgb": 25.63079682722815,

@@ -10,6 +10,7 @@ on:
     paths:
       - 'scripts/iqa/**'
       - 'tests/fixtures/iqa/*.png'
+      - 'tests/fixtures/iqa/geometry/*.png'
       - '.github/workflows/iqa-assets.yml'
 
 permissions:
@@ -33,7 +34,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add resources/models/lpips_alex_v0.1.onnx src/renderer/src/core/iqa/niqe_params.json tests/fixtures/iqa/reference.json tests/fixtures/iqa/niqe_debug.json tests/fixtures/iqa/gray
+          git add resources/models/lpips_alex_v0.1.onnx src/renderer/src/core/iqa/niqe_params.json tests/fixtures/iqa/reference.json tests/fixtures/iqa/niqe_debug.json tests/fixtures/iqa/gray tests/fixtures/iqa/geometry
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Regenerate IQA assets (LPIPS ONNX, NIQE params, reference values)"
           git push origin "HEAD:${GITHUB_REF_NAME}"

@@ -8,6 +8,7 @@ to download the official weights. Outputs:
   src/renderer/src/core/iqa/niqe_params.json pristine MVG model used by NIQE (pyiqa "original")
   tests/fixtures/iqa/reference.json          NIQE (pyiqa) and LPIPS (lpips package) on the fixtures
   tests/fixtures/iqa/gray/*.png              pyiqa's rounded YIQ luma of each fixture (NIQE input)
+  tests/fixtures/iqa/geometry/*_up.png       LR fixtures upsampled with pyiqa's MATLAB imresize (bicubic)
   tests/fixtures/iqa/niqe_debug.json         NIQE intermediates per fixture: score on the gray
                                              image, per-feature means, block counts
 
@@ -202,6 +203,39 @@ def main() -> None:
         img = img.astype(np.float64)
         img2 = img2.astype(np.float64)
         return float(np.mean([_ssim(img[..., i], img2[..., i]) for i in range(img.shape[2])]))
+
+    # ---- geometry: LR inputs upsampled with MATLAB bicubic, outputs a few pixels smaller -------
+    from pyiqa.matlab_utils import imresize as matlab_imresize
+
+    geo_dir = os.path.join(FIXTURES, 'geometry')
+    ref['geometry'] = {}
+    for name in sorted(os.listdir(geo_dir)) if os.path.isdir(geo_dir) else []:
+        if not name.endswith('.png') or name.endswith('_up.png'):
+            continue
+        sample = name.split('_')[0]
+        gt = cv2.imread(os.path.join(FIXTURES, sample + '_ref.png'), cv2.IMREAD_COLOR)
+        img = cv2.imread(os.path.join(geo_dir, name), cv2.IMREAD_COLOR)
+        entry = {}
+        if '_lr' in name:
+            k = int(name.split('_lr')[1].split('.')[0])
+            rgb = torch.from_numpy(img[..., ::-1].copy()).permute(2, 0, 1).unsqueeze(0)  # uint8, RGB
+            up = matlab_imresize(rgb, scale=k).squeeze(0).permute(1, 2, 0).numpy()  # uint8 (rounded)
+            up_name = name.replace('.png', '_up.png')
+            Image.fromarray(up).save(os.path.join(geo_dir, up_name))
+            img = up[..., ::-1].copy()  # back to BGR for the BasicSR functions
+            entry['upsampled'] = up_name
+            entry['k'] = k
+        h = min(gt.shape[0], img.shape[0])
+        w = min(gt.shape[1], img.shape[1])
+        a, b = gt[:h, :w], img[:h, :w]
+        entry.update({
+            'common': [w, h],
+            'psnr_rgb': basicsr_psnr(a, b, 0, False),
+            'ssim_rgb': basicsr_ssim(a, b, 0, False),
+            'psnr_y': basicsr_psnr(a, b, 0, True),
+            'ssim_y': basicsr_ssim(a, b, 0, True),
+        })
+        ref['geometry'][name] = entry
 
     ref['basicsr'] = {}
     for path in files:

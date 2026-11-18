@@ -14,4 +14,5 @@ export const reference = JSON.parse(readFileSync(join(IQA_DIR, 'reference.json')
   niqe: Record<string, number>
   lpips: Record<string, number>
   basicsr: Record<string, Record<'psnr_rgb' | 'ssim_rgb' | 'psnr_y' | 'ssim_y' | 'psnr_y_crop4' | 'ssim_y_crop4', number>>
+  geometry: Record<string, { upsampled?: string; k?: number; common: [number, number]; psnr_rgb: number; ssim_rgb: number; psnr_y: number; ssim_y: number }>
 }

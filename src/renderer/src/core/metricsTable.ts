@@ -24,6 +24,8 @@ export interface MetricsTable {
   values: Record<string, Record<string, Record<string, number>>>
   /** How the computed metrics were measured (shown next to the table and in exports). */
   note?: string
+  /** Methods whose pictures differ in size from the reference, and what was done about it. */
+  adjust?: Record<string, { kind: 'same' | 'crop' | 'upscale' | 'scale'; k: number; count: number }>
 }
 
 export const COMPUTED_METRICS: MetricDef[] = [

@@ -341,6 +341,13 @@ export class SequentialDecoder {
   /** Exact frame `k` (a clone the caller must close). */
   async frameAt(k: number): Promise<VideoFrame> {
     k = Math.max(0, Math.min(k, this.table.frames.length - 1))
+    // Requests never go back, so frames before k are no longer needed. Dropping them now (not only
+    // once k arrives) matters when skipping ahead: otherwise the buffer fills with skipped frames
+    // and the decoder waits forever for room.
+    if (k > this.floor) {
+      this.floor = k
+      for (const [i, f] of this.out) if (i < k) (f.close(), this.out.delete(i))
+    }
     for (;;) {
       if (this.error) throw this.error
       const hit = this.out.get(k)

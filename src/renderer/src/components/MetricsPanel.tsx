@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { isBlindHidden, masterFps, useStore } from '../store'
 import { displayOrder, effectiveReference } from '../core/modes'
-import { activeAlignment, activeClip } from '../core/scene'
+import { activeAlignment } from '../core/scene'
+import { referenceFramePixels, trackFit } from '../core/framePixels'
+import { FitTag } from './FitTag'
 import { exactFrames } from '../core/exactframes'
 import { analysisSize, currentSource, grabPixels } from '../core/pixels'
 import { frameIndex } from '../core/time'
@@ -50,14 +52,17 @@ function useMetricsRunner(): Status {
         setStatus('playing')
         return
       }
-      if (s.exactState === 'pending') {
+      // Ask the frame manager directly: the store's exactState is refreshed by the viewer's render
+      // loop, so right after a seek it can still say "exact" for the previous position.
+      const exact = exactFrames.allExact(s)
+      if (exact === 'pending') {
         setStatus('waiting')
         return
       }
       const key = [
         s.time.toFixed(5),
         ref,
-        s.exactState,
+        exact,
         `${s.iqaOn.lpips}${s.iqaOn.niqe}`,
         // path: dataset samples swap files under the same track ids
         ...order.map((t) => `${t.id}@${t.path ?? t.name}@${t.offset}:${activeAlignment(s, t.id)?.join(',') ?? ''}`)
@@ -70,6 +75,13 @@ function useMetricsRunner(): Status {
     }
     const run = (ref: string, ids: string[]): void => {
       const s = useStore.getState()
+      // The playhead may have moved again since this was scheduled: wait for those exact frames
+      // (their arrival calls check() again) instead of measuring the <video> elements.
+      if (exactFrames.allExact(s) === 'pending') {
+        keyRef.current = ''
+        setStatus('waiting')
+        return
+      }
       const refTrack = s.tracks.find((t) => t.id === ref)
       const refSrc = currentSource(ref)
       if (!refTrack || !refSrc) return
@@ -78,7 +90,7 @@ function useMetricsRunner(): Status {
       for (const id of ids) {
         if (id === ref) continue
         const src = currentSource(id)
-        if (src) targets.push({ id, data: grabPixels(src, w, h, activeAlignment(s, id), activeClip(s, id)).buffer })
+        if (src) targets.push({ id, data: referenceFramePixels(s, id, src, w, h).buffer })
       }
       const refPixels = grabPixels(refSrc, w, h)
       startIqa(ref, ids, refPixels, w, h)
@@ -136,7 +148,7 @@ function startIqa(ref: string, ids: string[], refPixels: Uint8ClampedArray, w: n
       if (id === ref) continue
       const src = currentSource(id)
       if (!src) continue
-      const target = grabPixels(src, w, h, activeAlignment(s, id), activeClip(s, id))
+      const target = referenceFramePixels(s, id, src, w, h)
       fillUncovered(refPixels, target)
       iqa.lpips(new Uint8ClampedArray(refPixels), target, w, h, gen).then((v) => patch('lpips', id, v), fail('lpips', id))
     }
@@ -268,6 +280,7 @@ export function MetricsPanel(): React.JSX.Element | null {
                     {blindHidden ? `#${pos.get(t.id)}` : t.label}
                   </span>
                   <span>{name(t.id)}</span>
+                  {!blindHidden && ((f) => f && <FitTag fit={f} />)(trackFit(s, t.id))}
                 </td>
                 <td className={b('psnr', m?.psnr).trim()}>{m ? `${fmt(m.psnr, 2)} dB` : '—'}</td>
                 <td className={`${m ? ssimTone(m.ssim) : ''}${b('ssim', m?.ssim)}`}>{m ? fmt(m.ssim, 4) : '—'}</td>
@@ -297,6 +310,17 @@ export function MetricsPanel(): React.JSX.Element | null {
           <input type="checkbox" checked={cols.niqe} onChange={(e) => useStore.setState({ iqaOn: { ...s.iqaOn, niqe: e.target.checked } })} data-testid="iqa-niqe" />
           NIQE
         </label>
+        {s.tracks.some((t) => t.visible && !t.missing && t.kind === 'video') && (
+          <button
+            className="btn btn-label sm mp-all"
+            onClick={() => useStore.setState({ videoMetricsOpen: true })}
+            data-tip={tr('videoMetrics.openTip')}
+            data-testid="open-video-metrics"
+          >
+            <Icon name="chart" size={14} />
+            <span className="btn-text">{tr('videoMetrics.open')}</span>
+          </button>
+        )}
         {s.dataset && (
           <button className="btn btn-label sm mp-all" onClick={() => useStore.setState({ metricsTableOpen: true })} data-tip={tr('metrics.datasetTip')}>
             <Icon name="chart" size={14} />
