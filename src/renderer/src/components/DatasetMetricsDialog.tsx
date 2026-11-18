@@ -11,7 +11,8 @@ const DEFAULTS: BatchOptions = {
   metrics: { psnr: true, ssim: true, lpips: true, niqe: true, de: false },
   channel: 'y',
   crop: 0,
-  useAlignment: true
+  useAlignment: true,
+  videoStride: 1
 }
 
 const METRIC_LABELS: [keyof BatchOptions['metrics'], string][] = [
@@ -180,6 +181,16 @@ export function DatasetMetricsDialog(): React.JSX.Element | null {
             <label className="chip-check" data-tip={hasAlignments ? tr('metricsTable.alignTip') : tr('metricsTable.noAlignments')}>
               <input type="checkbox" checked={opts.useAlignment && hasAlignments} disabled={running || !hasAlignments} onChange={(e) => setOpts({ ...opts, useAlignment: e.target.checked })} />
               {tr('metricsTable.useAlignment')}
+            </label>
+            <label className="mt-crop" data-tip={tr('metricsTable.videoTip')}>
+              {tr('metricsTable.video')}
+              <select value={opts.videoStride} disabled={running} onChange={(e) => setOpts({ ...opts, videoStride: Number(e.target.value) })} data-testid="mt-video-stride">
+                {[1, 2, 5, 10].map((n) => (
+                  <option key={n} value={n}>
+                    {n === 1 ? tr('videoMetrics.everyFrame') : tr('videoMetrics.stride', { n })}
+                  </option>
+                ))}
+              </select>
             </label>
             <span className="grow" />
             {running ? (

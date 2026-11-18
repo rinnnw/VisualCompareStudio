@@ -29,7 +29,8 @@ export const metricsTable = {
   recompute: ['重新计算全部 {n} 个样本', (p: P) => `Recompute all ${p.n} sample${s(p.n)}`],
   stopped: ['已停止', 'stopped'],
   skipped: ['跳过 {n} 个：{list}', 'Skipped {n}: {list}'],
-  skipVideo: ['{key}（视频暂不支持批量计算）', '{key} (videos aren’t supported in batch yet)'],
+  video: ['视频', 'Video'],
+  videoTip: ['视频按每帧（或每 N 帧）计算后取平均', 'Videos are measured on every (or every Nth) frame and averaged'],
   view: ['显示', 'Show'],
   meanPerMethod: ['每种方法的平均值', 'Mean per method'],
   perSample: ['每个样本：{metric}', 'Per sample: {metric}'],
@@ -56,7 +57,8 @@ export const batch = {
   crop: ['裁边 {n} px', 'crop {n} px'],
   lpips: ['LPIPS：AlexNet v0.1', 'LPIPS: AlexNet v0.1'],
   niqe: ['NIQE：pyiqa', 'NIQE: pyiqa'],
-  aligned: ['使用对齐', 'aligned']
+  aligned: ['使用对齐', 'aligned'],
+  videoStride: ['视频每 {n} 帧', 'video: every {n} frames']
 } as const
 
 export const figure = {

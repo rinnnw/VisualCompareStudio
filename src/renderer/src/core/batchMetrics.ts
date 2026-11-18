@@ -9,6 +9,8 @@ import { iqa, fillUncovered } from './iqa/client'
 import { COMPUTED_METRICS, type MetricsTable } from './metricsTable'
 import type { Dataset } from './dataset'
 import type { Alignment } from './types'
+import type { TexSource } from '../gl/renderer'
+import { openFrameReader, type BorrowedFrame } from './frameReader'
 import type { PaperOptions } from './metrics'
 import type { PaperRequest, PaperResponse } from './metrics.worker'
 import MetricsWorker from './metrics.worker?worker&inline'
@@ -18,6 +20,8 @@ export interface BatchOptions extends PaperOptions {
   metrics: { psnr: boolean; ssim: boolean; lpips: boolean; niqe: boolean; de: boolean }
   /** Warp methods with the per-sample alignments (when the user aligned them). */
   useAlignment: boolean
+  /** Videos: measure every Nth frame and report the mean. */
+  videoStride: number
 }
 
 export interface BatchProgress {
@@ -38,6 +42,7 @@ export function describeOptions(o: BatchOptions): string {
   if (o.metrics.lpips) parts.push(tr('batch.lpips'))
   if (o.metrics.niqe) parts.push(tr('batch.niqe'))
   if (o.useAlignment) parts.push(tr('batch.aligned'))
+  if (o.videoStride > 1) parts.push(tr('batch.videoStride', { n: o.videoStride }))
   return parts.join(' · ')
 }
 
@@ -69,12 +74,55 @@ export async function runBatch(
   const progress: BatchProgress = { done: 0, total: ds.samples.length, sample: '', skipped: [] }
   const needPaper = opts.metrics.psnr || opts.metrics.ssim || opts.metrics.de
 
+  /** Every metric for one set of pictures (an image sample, or one video frame of each method). */
+  const measure = async (
+    pics: Map<string, TexSource>,
+    size: (id: string) => { w: number; h: number },
+    align: (id: string) => Alignment | undefined
+  ): Promise<Record<string, Record<string, number>>> => {
+    const out: Record<string, Record<string, number>> = {}
+    const set = (methodId: string, key: string, v: number): void => {
+      ;(out[methodId] ??= {})[key] = v
+    }
+    const tasks: Promise<void>[] = []
+    // No-reference: every method on its own pixels
+    if (opts.metrics.niqe) {
+      for (const [id, src] of pics) {
+        const { w, h } = capped(size(id).w, size(id).h)
+        tasks.push(iqa.niqe(grabPixels(src, w, h), w, h, gen).then((v) => set(id, 'niqe', v), () => set(id, 'niqe', NaN)))
+      }
+    }
+    // Full-reference: every method vs the reference, in the reference's frame
+    const ref = pics.get(ds.referenceMethodId)
+    if (ref) {
+      const { w, h } = capped(size(ds.referenceMethodId).w, size(ds.referenceMethodId).h)
+      const refPx = grabPixels(ref, w, h)
+      for (const [id, src] of pics) {
+        if (id === ds.referenceMethodId) continue
+        const a = align(id)
+        const target = grabPixels(src, w, h, a?.m, a?.clip)
+        fillUncovered(refPx, target)
+        if (needPaper)
+          tasks.push(
+            paper(refPx, target, w, h).then((r) => {
+              if (opts.metrics.psnr) set(id, 'psnr', r.psnr)
+              if (opts.metrics.ssim) set(id, 'ssim', r.ssim)
+              if (opts.metrics.de) set(id, 'de', r.de)
+            })
+          )
+        if (opts.metrics.lpips && iqa.lpipsAvailable)
+          tasks.push(iqa.lpips(new Uint8ClampedArray(refPx), target, w, h, gen).then((v) => set(id, 'lpips', v), () => set(id, 'lpips', NaN)))
+      }
+    }
+    await Promise.all(tasks)
+    return out
+  }
+
   try {
     for (const sample of ds.samples) {
       if (signal.aborted) break
       progress.sample = sample.key
       onProgress(progress, table)
-      const refPath = sample.files[ds.referenceMethodId]
       const loaded = new Map<string, LoadedMedia>()
       try {
         await Promise.all(
@@ -83,48 +131,54 @@ export async function runBatch(
             if (p) loaded.set(m.id, await loadMedia({ name: basename(p), path: p }))
           })
         )
-        if ([...loaded.values()].some((l) => l.meta.kind === 'video')) {
-          progress.skipped.push(tr('metricsTable.skipVideo', { key: sample.key }))
-          continue
-        }
         const row: MetricsTable['values'][string] = {}
         table.values[sample.key] = row
-        const tasks: Promise<void>[] = []
-        const set = (methodId: string, key: string, v: number): void => {
-          ;(row[methodId] ??= {})[key] = v
-        }
+        const align = (id: string): Alignment | undefined => (opts.useAlignment ? alignments[sample.key]?.[`ds-${id}`] : undefined)
+        const size = (id: string): { w: number; h: number } => ({ w: loaded.get(id)!.meta.width, h: loaded.get(id)!.meta.height })
 
-        // No-reference: every method on its own pixels
-        if (opts.metrics.niqe) {
-          for (const [id, l] of loaded) {
-            const { w, h } = capped(l.meta.width, l.meta.height)
-            tasks.push(iqa.niqe(grabPixels(l.el, w, h), w, h, gen).then((v) => set(id, 'niqe', v), () => set(id, 'niqe', NaN)))
+        if (![...loaded.values()].some((l) => l.meta.kind === 'video')) {
+          const pics = new Map([...loaded].map(([id, l]) => [id, l.el as TexSource]))
+          Object.assign(row, await measure(pics, size, align))
+        } else {
+          // Videos: the mean over every Nth frame of the reference (or the first video), with
+          // each method's frame at the same time.
+          const readers = new Map([...loaded].map(([id, l]) => [id, openFrameReader(l.el, l.exact)]))
+          try {
+            const clockId = loaded.get(ds.referenceMethodId)?.meta.kind === 'video' ? ds.referenceMethodId : [...loaded].find(([, l]) => l.meta.kind === 'video')![0]
+            const clock = loaded.get(clockId)!
+            const fps = clock.meta.fps || 25
+            const count = clock.exact ? clock.exact.frameCount : Math.floor(clock.meta.duration * fps)
+            const stride = Math.max(1, Math.round(opts.videoStride))
+            const sums: Record<string, Record<string, { s: number; n: number; inf: number }>> = {}
+            for (let i = 0; i < count; i += stride) {
+              if (signal.aborted) break
+              const t = clock.exact ? clock.exact.timeOf(i) : i / fps
+              const frames = new Map<string, BorrowedFrame>()
+              for (const [id, r] of readers) {
+                const f = await r.at(t)
+                if (f) frames.set(id, f)
+              }
+              try {
+                const res = await measure(new Map([...frames].map(([id, f]) => [id, f.src])), size, align)
+                for (const [id, m] of Object.entries(res))
+                  for (const [k, v] of Object.entries(m)) {
+                    const acc = ((sums[id] ??= {})[k] ??= { s: 0, n: 0, inf: 0 })
+                    if (Number.isFinite(v)) (acc.s += v), acc.n++
+                    else if (v === Infinity) acc.inf++
+                  }
+              } finally {
+                for (const f of frames.values()) f.release()
+              }
+              progress.sample = `${sample.key} · ${Math.min(count, i + 1)}/${count}`
+              if ((i / stride) % 8 === 0) onProgress(progress, table)
+            }
+            // identical frames (infinite PSNR) are left out of the mean, unless every frame was
+            for (const [id, m] of Object.entries(sums))
+              for (const [k, acc] of Object.entries(m)) (row[id] ??= {})[k] = acc.n ? acc.s / acc.n : acc.inf ? Infinity : NaN
+          } finally {
+            for (const r of readers.values()) r.close()
           }
         }
-
-        // Full-reference: every method vs the reference, in the reference's frame
-        const ref = refPath ? loaded.get(ds.referenceMethodId) : undefined
-        if (ref) {
-          const { w, h } = capped(ref.meta.width, ref.meta.height)
-          const refPx = grabPixels(ref.el, w, h)
-          for (const [id, l] of loaded) {
-            if (id === ds.referenceMethodId) continue
-            const a = opts.useAlignment ? alignments[sample.key]?.[`ds-${id}`] : undefined
-            const target = grabPixels(l.el, w, h, a?.m, a?.clip)
-            fillUncovered(refPx, target)
-            if (needPaper)
-              tasks.push(
-                paper(refPx, target, w, h).then((r) => {
-                  if (opts.metrics.psnr) set(id, 'psnr', r.psnr)
-                  if (opts.metrics.ssim) set(id, 'ssim', r.ssim)
-                  if (opts.metrics.de) set(id, 'de', r.de)
-                })
-              )
-            if (opts.metrics.lpips && iqa.lpipsAvailable)
-              tasks.push(iqa.lpips(new Uint8ClampedArray(refPx), target, w, h, gen).then((v) => set(id, 'lpips', v), () => set(id, 'lpips', NaN)))
-          }
-        }
-        await Promise.all(tasks)
       } catch (e) {
         progress.skipped.push(`${sample.key}: ${e instanceof Error ? e.message : String(e)}`)
       } finally {
