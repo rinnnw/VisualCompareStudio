@@ -1,6 +1,9 @@
 import { s, type Params as P } from '../core'
 
 export const media = {
+  group: ['分组', 'Group'],
+  tabGroups: ['组', 'Groups'],
+  groupTip: ['把这些图片设为一组，再添加更多组：可以逐组切换，一起计算指标、做多组对比图', 'Make these pictures a group and add more groups: switch between them, compute metrics over all of them and put several in one figure'],
   plan: { remux: ['重封装', 'Remuxed'], transcode: ['已转码', 'Transcoded'], convert: ['已转换', 'Converted'] },
   exact: ['帧精确', 'Frame-exact'],
   exactTip: ['暂停和步进时逐帧精确解码（WebCodecs）', 'Paused frames and steps are decoded exactly (WebCodecs)'],

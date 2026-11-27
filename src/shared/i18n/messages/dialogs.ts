@@ -65,6 +65,32 @@ export const exporter = {
   windowSize: ['当前窗口（{w}×{h}）', 'Window ({w}×{h})']
 } as const
 
+export const groups = {
+  title: ['图片分组', 'Image groups'],
+  intro: [
+    '每一行是一组（同一场景下各方法的结果），每一列是一种方法。新加入的图片会按文件名或所在文件夹名自动归到对应的列，每个格子都可以手动改。指标以每组里「参考」列的图片为准。',
+    'Each row is a group (the results of every method on one scene), each column a method. New pictures go to the column their file or folder name mentions; you can change any cell by hand. Metrics use the picture in each group’s reference column.'
+  ],
+  group: ['组', 'Group'],
+  groupN: ['组 {n}', 'Group {n}'],
+  columnN: ['方法 {n}', 'Method {n}'],
+  addGroup: ['添加一组…', 'Add a group…'],
+  addGroupTip: ['选择同一场景的几张图片作为新的一组，也可以直接把图片拖进来', 'Pick the pictures of one scene as a new group, or drop them here'],
+  addFiles: ['向这一组添加图片', 'Add pictures to this group'],
+  addColumn: ['添加一列', 'Add a column'],
+  none: ['（无）', '(none)'],
+  asReference: ['设为参考列', 'Use as the reference'],
+  moveLeft: ['左移', 'Move left'],
+  moveRight: ['右移', 'Move right'],
+  empty: ['还没有分组。点「添加一组…」选择图片，或把图片拖到这里。', 'No groups yet. Click “Add a group…” to pick pictures, or drop them here.'],
+  dropNew: ['松开，添加为新的一组', 'Drop to add a new group'],
+  summary: ['{groups} 组 × {columns} 种方法', (p: P) => `${p.groups} group${s(p.groups)} × ${p.columns} method${s(p.columns)}`],
+  noReference: ['{n} 组没有参考图，这些组无法计算 PSNR / SSIM 等指标', (p: P) => `${p.n} group${s(p.n)} without a reference picture; PSNR / SSIM can’t be computed for ${p.n === 1 ? 'it' : 'them'}`],
+  unused: ['{n} 张图片没有放进任何一列', (p: P) => `${p.n} picture${s(p.n)} not in any column`],
+  tooMany: ['最多 {max} 种方法，请删掉一些列', 'Up to {max} methods; remove some columns'],
+  apply: ['完成', 'Done']
+} as const
+
 export const datasetDialog = {
   title: ['导入数据集', 'Import dataset'],
   intro1: ['每个文件夹是一种方法，按文件名与', 'Each folder is one method; files are paired by name with the '],

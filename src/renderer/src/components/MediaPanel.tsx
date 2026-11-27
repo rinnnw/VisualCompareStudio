@@ -145,7 +145,7 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
               aria-selected={tab === 'samples'}
               data-testid="tab-samples"
             >
-              {tr('media.tabSamples')}
+              {ds.source === 'groups' ? tr('media.tabGroups') : tr('media.tabSamples')}
             </button>
           </div>
         ) : (
@@ -157,6 +157,9 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
           </span>
         )}
         <span className="grow" />
+        {!ds && window.vcs && s.tracks.some((t) => t.path) && (
+          <IconButton icon="group" label={tr('media.group')} tip={tr('media.groupTip')} className="sm" onClick={() => useStore.setState({ groupsOpen: true })} data-testid="make-group" />
+        )}
         <IconButton icon="paste" tip={tr('media.paste')} kbd="Ctrl/⌘+V" onClick={() => void importClipboard()} />
         <IconButton icon="plus" tip={tr('media.importFiles')} kbd="Ctrl/⌘+O" onClick={onImport} />
       </div>

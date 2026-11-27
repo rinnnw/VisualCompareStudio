@@ -144,6 +144,7 @@ type Drag = {
 
 export function FigureComposer(): React.JSX.Element | null {
   const model = useModel()
+  const grouped = useStore((s) => s.dataset?.source === 'groups')
   const stored = useStore((s) => s.figure)
   const close = (): void => useStore.setState({ figureOpen: false })
 
@@ -152,11 +153,13 @@ export function FigureComposer(): React.JSX.Element | null {
     if (!model) return null
     const sampleKeys = new Set(model.samples.map((s) => s.key))
     const methodIds = new Set(model.methods.map((m) => m.id))
-    const base = stored ?? { ...DEFAULT_FIGURE, samples: [model.currentSample], methods: model.methods.map((m) => m.id) }
+    // groups are picked by hand, so a fresh figure shows all of them (up to a readable number)
+    const fresh = grouped && model.samples.length <= 6 ? model.samples.map((s) => s.key) : [model.currentSample]
+    const base = stored ?? { ...DEFAULT_FIGURE, samples: fresh, methods: model.methods.map((m) => m.id) }
     const samples = base.samples.filter((k) => sampleKeys.has(k))
     const methods = base.methods.filter((id) => methodIds.has(id))
     return { ...DEFAULT_FIGURE, ...base, samples: samples.length ? samples : [model.currentSample], methods: methods.length ? methods : model.methods.map((m) => m.id) }
-  }, [model, stored])
+  }, [model, stored, grouped])
   const set = (patch: Partial<FigureSpec>): void => {
     if (spec) useStore.setState({ figure: { ...spec, ...patch } })
   }

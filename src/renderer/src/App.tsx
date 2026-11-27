@@ -17,6 +17,7 @@ import { ShortcutsDialog } from './components/ShortcutsDialog'
 import { TooltipLayer } from './components/ui'
 import { InfoPanel } from './components/InfoPanel'
 import { DatasetDialog } from './components/DatasetDialog'
+import { GroupsDialog } from './components/GroupsDialog'
 import { SampleBar } from './components/SampleBar'
 import { DatasetMetricsDialog } from './components/DatasetMetricsDialog'
 import { FigureComposer } from './components/FigureComposer'
@@ -37,6 +38,7 @@ export function App(): React.JSX.Element {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const dragDepth = useRef(0)
   const datasetDialog = useStore((s) => s.datasetDialog)
+  const groupsOpen = useStore((s) => s.groupsOpen)
   const metricsTableOpen = useStore((s) => s.metricsTableOpen)
   const figureOpen = useStore((s) => s.figureOpen)
 
@@ -242,7 +244,8 @@ export function App(): React.JSX.Element {
       key={lang}
       className="app"
       onDragEnter={(e) => {
-        if (!hasFiles(e)) return
+        // the groups dialog takes its own drops
+        if (!hasFiles(e) || useStore.getState().groupsOpen) return
         dragDepth.current++
         setDragging(true)
       }}
@@ -288,6 +291,7 @@ export function App(): React.JSX.Element {
       />
       {dragging && <div className="drop-overlay">{tr('viewer.dropToImport')}</div>}
       {datasetDialog && <DatasetDialog scans={datasetDialog} />}
+      {groupsOpen && <GroupsDialog />}
       {metricsTableOpen && <DatasetMetricsDialog />}
       {figureOpen && <FigureComposer />}
       {urlOpen && <UrlDialog onClose={() => setUrlOpen(false)} />}

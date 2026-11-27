@@ -105,6 +105,13 @@ export const toolbar = {
 
 export const sampleBar = {
   dataset: ['数据集', 'Dataset'],
+  groups: ['分组', 'Groups'],
+  prevGroup: ['上一组', 'Previous group'],
+  nextGroup: ['下一组', 'Next group'],
+  editGroups: ['编辑分组', 'Edit groups'],
+  editGroupsTip: ['添加或删除组、调整每张图片属于哪一列', 'Add or remove groups, and choose which column each picture belongs to'],
+  ungroup: ['取消分组', 'Ungroup'],
+  ungroupTip: ['回到普通对比，只保留当前这一组的图片', 'Go back to a normal comparison with the pictures of the current group'],
   prev: ['上一个样本', 'Previous sample'],
   next: ['下一个样本', 'Next sample'],
   findTip: ['在左侧列表中查找样本', 'Find the sample in the list on the left'],

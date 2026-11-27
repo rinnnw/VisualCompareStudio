@@ -71,6 +71,8 @@ export interface AppState {
   sampleLoading: boolean
   /** Folders waiting for confirmation in the dataset import dialog. */
   datasetDialog: FolderScan[] | null
+  /** The image groups dialog (core/groups.ts) is open. */
+  groupsOpen: boolean
   panelTab: 'tracks' | 'samples'
   /** Dataset metrics (computed over all samples and / or imported from CSV). */
   datasetMetrics: MetricsTable | null
@@ -218,6 +220,7 @@ export const useStore = create<AppState>()((set, get) => ({
   sampleIndex: 0,
   sampleLoading: false,
   datasetDialog: null,
+  groupsOpen: false,
   panelTab: 'tracks',
   datasetMetrics: null,
   metricsTableOpen: false,

@@ -53,6 +53,7 @@ import {
   ChevronRight,
   Search,
   Folders,
+  Group,
   Languages,
   type LucideIcon
 } from 'lucide-react'
@@ -113,6 +114,7 @@ const ICONS = {
   right: ChevronRight,
   search: Search,
   dataset: Folders,
+  group: Group,
   language: Languages
 } satisfies Record<string, LucideIcon>
 

@@ -1,6 +1,6 @@
 import { disposeMedia, loadSources } from './media'
 import { closeDataset, openDataset } from './datasetRuntime'
-import { buildDataset, type FolderScan } from './dataset'
+import { buildDataset, type Dataset, type FolderScan } from './dataset'
 import { useStore, type AppState } from '../store'
 import type { OpenedProject, ProjectDataset, ProjectFile } from '../../../shared/media-types'
 import type { Alignment, DiffSettings, ViewMode, ViewState } from './types'
@@ -94,7 +94,8 @@ export function buildProject(s: AppState): { project: ProjectFile; skipped: stri
       activeReferenceMethodId: ref,
       sampleKey: current,
       alignments: perSample,
-      metricsTable: s.datasetMetrics ?? undefined
+      metricsTable: s.datasetMetrics ?? undefined,
+      groups: ds.source === 'groups' ? ds.samples.map((x) => ({ key: x.key, files: x.files })) : undefined
     }
   }
 
@@ -155,10 +156,21 @@ export async function applyProject(opened: { project: ProjectFile; missing: stri
     const keyToId = new Map<string, string>()
     const pd = project.dataset
     if (pd) {
-      const scans = await window.vcs!.scanFolders(pd.methods.map((m) => m.folder))
-      const folders: FolderScan[] = pd.methods.map((m, i) => ({ folder: m.folder, name: m.name, files: scans[i]?.files ?? [] }))
-      const refIndex = Math.max(0, pd.methods.findIndex((m) => m.id === pd.referenceMethodId))
-      const ds = buildDataset(folders, refIndex, pd.methods.map((m) => m.id))
+      let ds: Dataset
+      if (pd.groups) {
+        ds = {
+          source: 'groups',
+          methods: pd.methods.map((m) => ({ id: m.id, name: m.name, folder: '' })),
+          referenceMethodId: pd.referenceMethodId,
+          samples: pd.groups.map((g) => ({ key: g.key, files: Object.fromEntries(pd.methods.map((m) => [m.id, g.files[m.id] ?? null])) })),
+          unmatched: {}
+        }
+      } else {
+        const scans = await window.vcs!.scanFolders(pd.methods.map((m) => m.folder))
+        const folders: FolderScan[] = pd.methods.map((m, i) => ({ folder: m.folder, name: m.name, files: scans[i]?.files ?? [] }))
+        const refIndex = Math.max(0, pd.methods.findIndex((m) => m.id === pd.referenceMethodId))
+        ds = buildDataset(folders, refIndex, pd.methods.map((m) => m.id))
+      }
       for (const m of pd.methods) keyToId.set(`ds-${m.id}`, `ds-${m.id}`)
       const restore = (map: ProjectDataset['alignments'][string]): Record<string, Alignment> => {
         const out: Record<string, Alignment> = {}
@@ -336,7 +348,15 @@ export async function relinkMissing(): Promise<void> {
   const project: ProjectFile = {
     ...r.project,
     tracks: r.project.tracks.map((t) => ({ ...t, path: swap(t.path), rel: found[t.path] ? undefined : t.rel })),
-    dataset: r.project.dataset && { ...r.project.dataset, methods: r.project.dataset.methods.map((m) => ({ ...m, folder: swap(m.folder) })) }
+    dataset: r.project.dataset && {
+      ...r.project.dataset,
+      methods: r.project.dataset.methods.map((m) => ({ ...m, folder: swap(m.folder) })),
+      groups: r.project.dataset.groups?.map((g) => ({
+        ...g,
+        files: Object.fromEntries(Object.entries(g.files).map(([k, p]) => [k, p && swap(p)])),
+        rel: g.rel && Object.fromEntries(Object.entries(g.rel).filter(([k]) => !(g.files[k] && found[g.files[k]!])))
+      }))
+    }
   }
   // Keep the current view state (the user may have changed things since opening).
   const live = buildProject(useStore.getState()).project
