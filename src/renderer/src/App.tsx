@@ -26,8 +26,8 @@ import { initProjects, openProject, saveProject } from './core/project'
 import { t as tr } from '../../shared/i18n'
 
 const isTyping = (el: EventTarget | null): boolean =>
-  el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') &&
-  !(el instanceof HTMLInputElement && el.type === 'range')
+  el instanceof HTMLElement &&
+  (el.isContentEditable || ((el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') && !(el instanceof HTMLInputElement && el.type === 'range')))
 
 export function App(): React.JSX.Element {
   const fileInput = useRef<HTMLInputElement>(null)
@@ -85,6 +85,8 @@ export function App(): React.JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       if (isTyping(e.target) || e.altKey) return
       const s = useStore.getState()
+      // the figure composer covers the app and has its own keys
+      if (s.figureOpen) return
       const duration = timelineDuration(s)
       const fps = masterFps(s)
       const rateIdx = PLAYBACK_RATES.indexOf(s.rate)

@@ -16,7 +16,55 @@ export interface Roi extends Rect {
   color: string
 }
 
-export type FontFamily = 'sans' | 'serif'
+/** 'serif' / 'sans' (Times / Arial with fallbacks) or the family name of an installed font. */
+export type FontFamily = 'sans' | 'serif' | (string & {})
+
+export interface TextRun {
+  text: string
+  bold?: boolean
+  italic?: boolean
+  color?: string
+}
+
+/** Style (and optionally new text) for one generated label, keyed by FigureItem.key. */
+export interface TextStyle {
+  bold?: boolean
+  italic?: boolean
+  color?: string
+  font?: FontFamily
+  size?: number
+  /** Replaces the label's text. */
+  runs?: TextRun[]
+}
+
+export type LineDash = 'solid' | 'dashed' | 'dotted'
+
+/** Things placed freely on the figure canvas (canvas coordinates: the grid's top-left is gridAt). */
+export type CanvasElement =
+  | {
+      id: string
+      type: 'text'
+      /** Top-left of the text block. */
+      x: number
+      y: number
+      /** Lines are separated by "\n" inside the runs. */
+      runs: TextRun[]
+      size: number
+      align: 'left' | 'center' | 'right'
+      font?: FontFamily
+      color?: string
+      /** Rotated 90° counter-clockwise (row labels). */
+      vertical?: boolean
+    }
+  | { id: string; type: 'line'; x1: number; y1: number; x2: number; y2: number; color: string; width: number; dash: LineDash }
+
+export interface GridLines {
+  rows: boolean
+  cols: boolean
+  color: string
+  width: number
+  dash: LineDash
+}
 
 export interface FigureSpec {
   /** Sample keys in figure order (rows, or columns when transposed). */
@@ -49,6 +97,14 @@ export interface FigureSpec {
   roiLineWidth: number
   /** Nearest-neighbour keeps zoomed pixels sharp (honest for SR comparisons). */
   zoomSmoothing: boolean
+  /** Where the image grid sits on the canvas; free elements can be placed around it. */
+  gridAt: { x: number; y: number }
+  /** Text, lines… placed by hand. */
+  elements: CanvasElement[]
+  /** Generated labels restyled (or reworded) by hand, by label key. */
+  labelStyles: Record<string, TextStyle>
+  /** Lines between the grid's rows / columns. */
+  gridLines: GridLines
 }
 
 export const ROI_COLORS = ['#e53935', '#43a047', '#1e88e5', '#fdd835']
@@ -69,31 +125,49 @@ export const DEFAULT_FIGURE: Omit<FigureSpec, 'samples' | 'methods'> = {
   roiLayout: 'below',
   insetScale: 0.42,
   roiLineWidth: 3,
-  zoomSmoothing: false
+  zoomSmoothing: false,
+  gridAt: { x: 0, y: 0 },
+  elements: [],
+  labelStyles: {},
+  gridLines: { rows: false, cols: false, color: '#000000', width: 1, dash: 'solid' }
 }
 
 export type FigureItem =
   | { type: 'image'; sample: string; method: string; crop: Rect; x: number; y: number; w: number; h: number; zoom: boolean }
   | { type: 'rect'; x: number; y: number; w: number; h: number; color: string; lineWidth: number }
+  | { type: 'line'; x1: number; y1: number; x2: number; y2: number; color: string; width: number; dash: LineDash; element?: string }
   | {
       type: 'text'
+      /** Anchor at the baseline of the first line (left / centre / right edge by `align`). */
       x: number
       y: number
+      /** Plain text; lines separated by "\n". */
       text: string
       size: number
       align: 'center' | 'left' | 'right'
       bold?: boolean
+      italic?: boolean
       color?: string
+      /** Font for this item (else the figure's). */
+      font?: FontFamily
       /** Rotated 90° counter-clockwise around (x, y) (row labels). */
       vertical?: boolean
-      /** Optional runs with their own style (metric values with highlights). */
-      runs?: { text: string; bold?: boolean; color?: string }[]
+      /** Optional runs with their own style (metric values with highlights, hand-styled text). */
+      runs?: TextRun[]
+      /** Generated label this is (for hand styling): mh:method, mc:sample:method, mv:…, sl:sample. */
+      key?: string
+      /** Free element this was made from. */
+      element?: string
     }
 
 export interface FigureLayout {
   width: number
   height: number
   items: FigureItem[]
+  /** Where lines between grid rows / columns go (layout coordinates). */
+  grid?: { rows: number[]; cols: number[]; left: number; right: number; top: number; bottom: number }
+  /** Canvas → layout offset (composeFigure moves everything so nothing is cut off). */
+  origin?: { x: number; y: number }
 }
 
 /** Size in px of each sample's reference image (sets the cell aspect ratio). */
@@ -104,10 +178,12 @@ export interface CellMetrics {
   parts: (sample: string, method: string) => { text: string; rank: 1 | 2 | null }[] | null
 }
 
-export const fontStack = (f: FontFamily): string =>
-  f === 'serif'
-    ? "'Times New Roman', Times, 'Nimbus Roman', 'Songti SC', SimSun, serif"
-    : "Arial, Helvetica, 'Liberation Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+const SERIF = "'Times New Roman', Times, 'Nimbus Roman', 'Songti SC', SimSun, serif"
+const SANS = "Arial, Helvetica, 'Liberation Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+/** CSS font-family list for a figure font (an installed font falls back to the sans stack). */
+export const fontStack = (f: FontFamily): string => (f === 'serif' ? SERIF : f === 'sans' ? SANS : `'${f.replace(/['\\]/g, '')}', ${SANS}`)
+/** Font name for documents that name one font (PPTX). */
+export const fontFace = (f: FontFamily): string => (f === 'serif' ? 'Times New Roman' : f === 'sans' ? 'Arial' : f)
 
 const LINE = 1.3
 
@@ -207,7 +283,7 @@ export function layoutFigure(
     let ty = y + c.h - captionH + gap / 2 + fs
     const cx = x + c.w / 2
     if (spec.methodLabels === 'caption') {
-      items.push({ type: 'text', x: cx, y: ty, text: names.method(m), size: fs, align: 'center' })
+      items.push({ type: 'text', x: cx, y: ty, text: names.method(m), size: fs, align: 'center', key: `mc:${s}:${m}` })
       ty += lineH
     }
     if (showMetrics) {
@@ -224,7 +300,7 @@ export function layoutFigure(
                 : { bold: p.rank === 1, color: p.rank === 1 ? '#d32f2f' : '#1565c0' }
           runs.push({ text: p.text, ...style })
         })
-        items.push({ type: 'text', x: cx, y: ty, text: runs.map((r) => r.text).join(''), size: fs * 0.9, align: 'center', runs })
+        items.push({ type: 'text', x: cx, y: ty, text: runs.map((r) => r.text).join(''), size: fs * 0.9, align: 'center', runs, key: `mv:${s}:${m}` })
       }
     }
   }
@@ -232,46 +308,52 @@ export function layoutFigure(
   const P = spec.padding
   let width = 0
   let height = 0
+  const rows: number[] = []
+  const cols: number[] = []
   if (!spec.transpose) {
     // rows = samples
     const colW = spec.cellSize
     const x0 = P + sideW
     let y = P + headerH
     if (headerH)
-      spec.methods.forEach((m, j) => items.push({ type: 'text', x: x0 + j * (colW + gap) + colW / 2, y: P + fs, text: names.method(m), size: fs, align: 'center' }))
+      spec.methods.forEach((m, j) => items.push({ type: 'text', x: x0 + j * (colW + gap) + colW / 2, y: P + fs, text: names.method(m), size: fs, align: 'center', key: `mh:${m}` }))
     spec.samples.forEach((s, i) => {
       const c = cellOf(s)
+      if (i) rows.push(y - gap / 2)
       spec.methods.forEach((m, j) => placeCell(s, m, x0 + j * (colW + gap), y))
       if (sideW) {
         const label = spec.sampleLabels === 'letter' ? letter(i) : names.sample(s)
-        items.push({ type: 'text', x: P + fs, y: y + c.imageH / 2, text: label, size: fs, align: 'center', vertical: true })
+        items.push({ type: 'text', x: P + fs, y: y + c.imageH / 2, text: label, size: fs, align: 'center', vertical: true, key: `sl:${s}` })
       }
       y += c.h + (i < spec.samples.length - 1 ? gap : 0)
     })
     width = x0 + spec.methods.length * colW + (spec.methods.length - 1) * gap + P
     height = y + P
+    for (let j = 1; j < spec.methods.length; j++) cols.push(x0 + j * (colW + gap) - gap / 2)
   } else {
     // columns = samples, rows = methods
-    const cols = spec.samples.map((s) => cellOf(s))
-    const rowH = Math.max(...cols.map((c) => c.h))
+    const cells = spec.samples.map((s) => cellOf(s))
+    const rowH = Math.max(...cells.map((c) => c.h))
     const x0 = P + sideW
     const y0 = P + headerH
     let x = x0
     spec.samples.forEach((s, j) => {
-      const c = cols[j]
+      const c = cells[j]
+      if (j) cols.push(x - gap / 2)
       if (headerH && spec.sampleLabels !== 'none')
-        items.push({ type: 'text', x: x + c.w / 2, y: P + fs, text: spec.sampleLabels === 'letter' ? letter(j) : names.sample(s), size: fs, align: 'center' })
+        items.push({ type: 'text', x: x + c.w / 2, y: P + fs, text: spec.sampleLabels === 'letter' ? letter(j) : names.sample(s), size: fs, align: 'center', key: `sl:${s}` })
       spec.methods.forEach((m, i) => placeCell(s, m, x, y0 + i * (rowH + gap)))
       x += c.w + (j < spec.samples.length - 1 ? gap : 0)
     })
     if (sideW)
       spec.methods.forEach((m, i) =>
-        items.push({ type: 'text', x: P + fs, y: y0 + i * (rowH + gap) + spec.cellSize / 2, text: names.method(m), size: fs, align: 'center', vertical: true })
+        items.push({ type: 'text', x: P + fs, y: y0 + i * (rowH + gap) + spec.cellSize / 2, text: names.method(m), size: fs, align: 'center', vertical: true, key: `mh:${m}` })
       )
     width = x + P
     height = y0 + spec.methods.length * rowH + (spec.methods.length - 1) * gap + P
+    for (let i = 1; i < spec.methods.length; i++) rows.push(y0 + i * (rowH + gap) - gap / 2)
   }
-  return { width: Math.ceil(width), height: Math.ceil(height), items }
+  return { width: Math.ceil(width), height: Math.ceil(height), items, grid: { rows, cols, left: P, right: width - P, top: P, bottom: height - P } }
 }
 
 /** Keeps a dragged ROI inside the image and at least a few pixels big. */
@@ -322,4 +404,26 @@ export function cellMetrics(
       return shown.map((k, i) => ({ text: fmt(vals[i], defs[k]?.digits ?? 3), rank: ranks(s, k).get(m) ?? null }))
     }
   }
+}
+
+/**
+ * Renames the methods a figure refers to (its method list and the keys of restyled labels),
+ * dropping those that map to null. Quick-compare figures name tracks by session ids, which
+ * projects store as stable keys.
+ */
+export function remapFigureMethods(spec: FigureSpec, map: (id: string) => string | null): FigureSpec {
+  const labelStyles: Record<string, TextStyle> = {}
+  for (const [key, st] of Object.entries(spec.labelStyles ?? {})) {
+    const parts = key.split(':')
+    const at = parts[0] === 'mh' ? 1 : parts[0] === 'mc' || parts[0] === 'mv' ? 2 : -1
+    if (at < 0) {
+      labelStyles[key] = st
+      continue
+    }
+    const id = map(parts[at])
+    if (id === null) continue
+    parts[at] = id
+    labelStyles[parts.join(':')] = st
+  }
+  return { ...spec, methods: spec.methods.map(map).filter((x): x is string => x !== null), labelStyles }
 }

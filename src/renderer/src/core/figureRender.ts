@@ -2,7 +2,8 @@
  * Writers for figure layouts: canvas (preview, PNG), SVG, PPTX. PDF is the SVG printed by the
  * main process (fonts embedded, any script). All draw the items from layoutFigure.
  */
-import { fontStack, type FigureLayout, type FigureItem, type FigureSpec, type Rect } from './figure'
+import { fontFace, fontStack, type FigureLayout, type FigureItem, type FigureSpec, type FontFamily, type LineDash, type Rect } from './figure'
+import { ASCENT, LINE_HEIGHT, itemBox, itemLines, type Measure } from './figureCanvas'
 
 export interface FigureSource {
   image: CanvasImageSource
@@ -13,7 +14,52 @@ export interface FigureSource {
 /** Pixel source rectangle of a normalised crop. */
 const srcRect = (s: FigureSource, c: Rect): [number, number, number, number] => [c.x * s.width, c.y * s.height, c.w * s.width, c.h * s.height]
 
-const fontOf = (spec: FigureSpec, size: number, bold?: boolean): string => `${bold ? 'bold ' : ''}${size}px ${fontStack(spec.font)}`
+const cssFont = (font: FontFamily, size: number, bold?: boolean, italic?: boolean): string => `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${size}px ${fontStack(font)}`
+
+let measureCtx: OffscreenCanvasRenderingContext2D | null = null
+/** Text width with the real fonts (canvas). */
+export const canvasMeasure: Measure = (text, size, font, bold, italic) => {
+  measureCtx ??= new OffscreenCanvas(1, 1).getContext('2d')!
+  measureCtx.font = cssFont(font, size, bold, italic)
+  return measureCtx.measureText(text).width
+}
+
+type TextItem = Extract<FigureItem, { type: 'text' }>
+interface PlacedRun {
+  text: string
+  /** Relative to the item's anchor (before rotation). */
+  x: number
+  y: number
+  bold: boolean
+  italic: boolean
+  color: string
+}
+
+/** Every run of a text item with its position relative to the anchor (alignment and lines applied). */
+export function placeRuns(it: TextItem, figureFont: FontFamily, measure: Measure): PlacedRun[] {
+  const font = it.font ?? figureFont
+  const lines = itemLines(it)
+  const lineH = it.size * LINE_HEIGHT
+  const out: PlacedRun[] = []
+  const widths = lines.map((line) => line.map((r) => measure(r.text, it.size, font, r.bold ?? it.bold, r.italic ?? it.italic)))
+  const blockH = (lines.length - 1) * lineH + it.size * 1.15
+  lines.forEach((line, i) => {
+    const total = widths[i].reduce((a, b) => a + b, 0)
+    let x = it.vertical || it.align === 'center' ? -total / 2 : it.align === 'right' ? -total : 0
+    const y = it.vertical ? -blockH / 2 + it.size * ASCENT + i * lineH : i * lineH
+    line.forEach((r, k) => {
+      out.push({ text: r.text, x, y, bold: !!(r.bold ?? it.bold), italic: !!(r.italic ?? it.italic), color: r.color ?? it.color ?? '#000' })
+      x += widths[i][k]
+    })
+  })
+  return out
+}
+
+const DASH: Record<LineDash, (w: number) => number[]> = {
+  solid: () => [],
+  dashed: (w) => [w * 4, w * 3],
+  dotted: (w) => [w, w * 2]
+}
 
 export function drawFigure(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
@@ -62,33 +108,29 @@ function drawItem(
     ctx.strokeStyle = it.color
     ctx.lineWidth = it.lineWidth
     ctx.strokeRect(it.x, it.y, it.w, it.h)
+  } else if (it.type === 'line') {
+    ctx.save()
+    ctx.strokeStyle = it.color
+    ctx.lineWidth = it.width
+    ctx.lineCap = it.dash === 'dotted' ? 'round' : 'butt'
+    ctx.setLineDash(DASH[it.dash](it.width))
+    ctx.beginPath()
+    ctx.moveTo(it.x1, it.y1)
+    ctx.lineTo(it.x2, it.y2)
+    ctx.stroke()
+    ctx.restore()
   } else {
     ctx.save()
-    ctx.fillStyle = it.color ?? '#000'
-    ctx.font = fontOf(spec, it.size, it.bold)
-    ctx.textAlign = it.align
+    ctx.translate(it.x, it.y)
+    if (it.vertical) ctx.rotate(-Math.PI / 2)
+    ctx.textAlign = 'left'
     ctx.textBaseline = 'alphabetic'
-    if (it.vertical) {
-      ctx.translate(it.x, it.y)
-      ctx.rotate(-Math.PI / 2)
-      ctx.textBaseline = 'middle'
-      ctx.fillText(it.text, 0, 0)
-    } else if (it.runs) {
-      // styled runs side by side, aligned as one line
-      const widths = it.runs.map((r) => {
-        ctx.font = fontOf(spec, it.size, r.bold)
-        return ctx.measureText(r.text).width
-      })
-      const total = widths.reduce((a, b) => a + b, 0)
-      let x = it.align === 'center' ? it.x - total / 2 : it.align === 'right' ? it.x - total : it.x
-      ctx.textAlign = 'left'
-      it.runs.forEach((r, i) => {
-        ctx.font = fontOf(spec, it.size, r.bold)
-        ctx.fillStyle = r.color ?? it.color ?? '#000'
-        ctx.fillText(r.text, x, it.y)
-        x += widths[i]
-      })
-    } else ctx.fillText(it.text, it.x, it.y)
+    const font = it.font ?? spec.font
+    for (const r of placeRuns(it, spec.font, canvasMeasure)) {
+      ctx.font = cssFont(font, it.size, r.bold, r.italic)
+      ctx.fillStyle = r.color
+      ctx.fillText(r.text, r.x, r.y)
+    }
     ctx.restore()
   }
 }
@@ -144,7 +186,6 @@ export async function figureSvg(layout: FigureLayout, spec: FigureSpec, source: 
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}">`
   ]
   if (spec.background === 'white') out.push(`<rect width="100%" height="100%" fill="#fff"/>`)
-  const family = esc(fontStack(spec.font))
   for (const it of layout.items) {
     if (it.type === 'image') {
       const s = source(it.sample, it.method)
@@ -157,17 +198,24 @@ export async function figureSvg(layout: FigureLayout, spec: FigureSpec, source: 
       out.push(`<image x="${n(it.x)}" y="${n(it.y)}" width="${n(it.w)}" height="${n(it.h)}" preserveAspectRatio="none"${pix} href="${png.data}"/>`)
     } else if (it.type === 'rect') {
       out.push(`<rect x="${n(it.x)}" y="${n(it.y)}" width="${n(it.w)}" height="${n(it.h)}" fill="none" stroke="${it.color}" stroke-width="${n(it.lineWidth)}"/>`)
+    } else if (it.type === 'line') {
+      const dash = DASH[it.dash](it.width)
+      out.push(
+        `<line x1="${n(it.x1)}" y1="${n(it.y1)}" x2="${n(it.x2)}" y2="${n(it.y2)}" stroke="${it.color}" stroke-width="${n(it.width)}"${dash.length ? ` stroke-dasharray="${dash.map(n).join(' ')}"` : ''}${it.dash === 'dotted' ? ' stroke-linecap="round"' : ''}/>`
+      )
     } else {
-      const anchor = it.align === 'center' ? 'middle' : it.align === 'left' ? 'start' : 'end'
-      const attrs = `font-family="${family}" font-size="${n(it.size)}"${it.bold ? ' font-weight="bold"' : ''} fill="${it.color ?? '#000'}" text-anchor="${anchor}"`
-      if (it.vertical) out.push(`<text x="0" y="0" ${attrs} dominant-baseline="central" transform="translate(${n(it.x)} ${n(it.y)}) rotate(-90)">${esc(it.text)}</text>`)
-      else if (it.runs)
-        out.push(
-          `<text x="${n(it.x)}" y="${n(it.y)}" ${attrs} xml:space="preserve">${it.runs
-            .map((r) => `<tspan${r.bold ? ' font-weight="bold"' : ''}${r.color ? ` fill="${r.color}"` : ''}>${esc(r.text)}</tspan>`)
-            .join('')}</text>`
-        )
-      else out.push(`<text x="${n(it.x)}" y="${n(it.y)}" ${attrs}>${esc(it.text)}</text>`)
+      const family = esc(fontStack(it.font ?? spec.font))
+      const runs = placeRuns(it, spec.font, canvasMeasure)
+      const transform = `translate(${n(it.x)} ${n(it.y)})${it.vertical ? ' rotate(-90)' : ''}`
+      // one <text> per run at its measured position: identical in every viewer, no reflow
+      out.push(
+        `<g transform="${transform}" font-family="${family}" font-size="${n(it.size)}">${runs
+          .map(
+            (r) =>
+              `<text x="${n(r.x)}" y="${n(r.y)}" fill="${r.color}"${r.bold ? ' font-weight="bold"' : ''}${r.italic ? ' font-style="italic"' : ''} xml:space="preserve">${esc(r.text)}</text>`
+          )
+          .join('')}</g>`
+      )
     }
   }
   out.push('</svg>')
@@ -188,7 +236,6 @@ export async function figurePptx(layout: FigureLayout, spec: FigureSpec, source:
   pptx.layout = 'FIGURE'
   const slide = pptx.addSlide()
   if (spec.background === 'white') slide.background = { color: 'FFFFFF' }
-  const face = spec.font === 'serif' ? 'Times New Roman' : 'Arial'
   const pt = (px: number): number => Math.max(1, px * inch * 72)
   const hex = (c?: string): string => (c ?? '#000000').replace('#', '').toUpperCase().padStart(6, '0')
   for (const it of layout.items) {
@@ -206,22 +253,42 @@ export async function figurePptx(layout: FigureLayout, spec: FigureSpec, source:
         line: { color: hex(it.color), width: pt(it.lineWidth) },
         fill: { type: 'none' }
       })
+    } else if (it.type === 'line') {
+      slide.addShape(pptx.ShapeType.line, {
+        x: Math.min(it.x1, it.x2) * inch,
+        y: Math.min(it.y1, it.y2) * inch,
+        w: Math.max(0.001, Math.abs(it.x2 - it.x1) * inch),
+        h: Math.max(0.001, Math.abs(it.y2 - it.y1) * inch),
+        flipV: (it.x2 - it.x1) * (it.y2 - it.y1) < 0,
+        line: { color: hex(it.color), width: pt(it.width), dashType: it.dash === 'dashed' ? 'dash' : it.dash === 'dotted' ? 'sysDot' : 'solid' }
+      })
     } else {
-      const w = Math.max(it.size * 2, it.text.length * it.size * 0.62 + it.size)
-      const h = it.size * 1.4
-      const box = it.vertical
-        ? { x: (it.x - w / 2) * inch, y: (it.y - h / 2) * inch, w: w * inch, h: h * inch, rotate: 270 }
-        : { x: (it.align === 'center' ? it.x - w / 2 : it.align === 'right' ? it.x - w : it.x) * inch, y: (it.y - it.size * 1.05) * inch, w: w * inch, h: h * inch }
-      const content = it.runs ? it.runs.map((r) => ({ text: r.text, options: { bold: !!r.bold, color: hex(r.color ?? it.color) } })) : it.text
+      const box = itemBox(it, spec.font, canvasMeasure)
+      // a little wider than measured: PowerPoint's font metrics differ slightly from the browser's
+      const pad = it.size * 0.6
+      const lines = itemLines(it)
+      const content = lines.flatMap((line, i) =>
+        (line.length ? line : [{ text: '' }]).map((r, k) => ({
+          text: r.text,
+          options: {
+            bold: !!(r.bold ?? it.bold),
+            italic: !!(r.italic ?? it.italic),
+            color: hex(r.color ?? it.color),
+            ...(k === line.length - 1 && i < lines.length - 1 ? { breakLine: true } : {})
+          }
+        }))
+      )
+      const place = it.vertical
+        ? { x: (it.x - box.h / 2 - pad / 2) * inch, y: (it.y - box.w / 2) * inch, w: (box.h + pad) * inch, h: box.w * inch, rotate: 270 }
+        : { x: (box.x - (it.align === 'center' ? pad / 2 : it.align === 'right' ? pad : 0)) * inch, y: box.y * inch, w: (box.w + pad) * inch, h: box.h * inch }
       slide.addText(content, {
-        ...box,
-        fontFace: face,
+        ...place,
+        fontFace: fontFace(it.font ?? spec.font),
         fontSize: pt(it.size),
-        bold: !!it.bold,
-        color: hex(it.color),
-        align: it.align,
-        valign: 'middle',
-        margin: 0
+        align: it.vertical ? 'center' : it.align,
+        valign: 'top',
+        margin: 0,
+        lineSpacingMultiple: LINE_HEIGHT * 0.87
       })
     }
   }

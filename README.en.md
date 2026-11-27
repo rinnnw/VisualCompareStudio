@@ -59,9 +59,15 @@ All views share one zoom and pan: scroll or drag in any cell and every cell foll
 **Figures** (for papers and slides)
 
 - “Figure” in the toolbar or sample bar: choose samples and methods and lay them out as rows = samples, columns = methods (or transposed), with a live preview.
-- Drag on the preview to add **zoomed regions** (up to 4 per row; move, recolour or copy them to every row), shown below the image or in a corner; nearest-neighbour by default so pixels stay visible.
-- Captions show method names and **metrics** (dataset metrics, imported CSV columns, or the metrics panel in a quick compare); each metric is ranked separately, best in bold red, second in blue. Method names can also be a single header row, and samples can be labelled (a)(b)(c). Font (Times / Arial), size, column width, gaps and background (white / transparent) are adjustable.
-- Export **PNG** (1–4×), **SVG**, **PDF** (vector text with embedded fonts, ready for LaTeX) or **PPTX** (every image, box and label is its own object to rearrange). Settings are saved with the project.
+- With the zoom-box tool (R), drag on the preview to add **zoomed regions** (up to 4 per row; move, recolour or copy them to every row), shown below the image or in a corner; nearest-neighbour by default so pixels stay visible.
+- Captions show method names and **metrics** (dataset metrics, imported CSV columns, or the metrics panel in a quick compare); each metric is ranked separately, best in bold red, second in blue. Method names can also be a single header row, and samples can be labelled (a)(b)(c). Font (Times / Arial or **any installed font**), size, column width, gaps and background (white / transparent) are adjustable.
+- **Canvas editing**: the toolbar above the preview has four tools: select (V), zoom box (R), text (T) and line (L).
+  - Add text anywhere (for example a scene or task description on the left, several lines if you like) and lines (solid / dashed / dotted, straightened when close to horizontal or vertical); divider lines between the grid’s rows or columns are one click.
+  - Dragging text, lines or the whole image grid snaps to the edges and centres of everything else, with guides (hold Alt to place freely); with several selected (Shift-click), align left / centre / right / top / middle / bottom or distribute them; arrow keys nudge (Shift: 10 px).
+  - Generated method names, sample names and metric values can be selected too: bold, italic, colour, font and size; double-click to reword one (e.g. a method to “Ours”); “Select every label of this kind” restyles all method names at once; Delete hides a single label and “Reset” restores the defaults.
+  - While editing text, select part of it and press Ctrl/⌘ + B / I to make just those words bold or italic.
+  - Ctrl/⌘ + Z undoes, Ctrl/⌘ + Shift + Z redoes. The canvas grows when things are placed outside the grid, so nothing is cut off.
+- Export **PNG** (1–4×), **SVG**, **PDF** (vector text with embedded fonts, ready for LaTeX) or **PPTX** (every image, box and label is its own object to rearrange). Settings are saved with the project. PDFs embed the fonts used; SVG and PPTX name the font, so a computer without it substitutes another.
 
 **Timeline and projects**
 

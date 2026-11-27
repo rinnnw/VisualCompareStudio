@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from '../store'
-import { cellMetrics, clampRoi, DEFAULT_FIGURE, layoutFigure, ROI_COLORS, type FigureItem, type FigureSpec, type Roi } from '../core/figure'
-import { drawFigure, figurePptx, figureSvg, renderFigureCanvas, type FigureSource } from '../core/figureRender'
+import { cellMetrics, DEFAULT_FIGURE, layoutFigure, type FigureSpec, type LineDash } from '../core/figure'
+import { composeFigure } from '../core/figureCanvas'
+import { canvasMeasure, figurePptx, figureSvg, renderFigureCanvas, type FigureSource } from '../core/figureRender'
+import { FigureCanvasEditor, type Tool } from './FigureCanvasEditor'
+import { FontPicker } from './FontPicker'
 import { COMPUTED_METRICS, type MetricDef } from '../core/metricsTable'
 import { disposeLoaded, loadMedia } from '../core/media'
 import { currentSource } from '../core/pixels'
@@ -130,18 +133,6 @@ async function saveBinary(data: ArrayBuffer, name: string, label: string, ext: s
   URL.revokeObjectURL(a.href)
 }
 
-type Drag = {
-  kind: 'new' | 'move'
-  sample: string
-  /** The image box the drag started on (figure px). */
-  box: { x: number; y: number; w: number; h: number }
-  /** Pointer at the start and now, normalised to that image. */
-  start: { x: number; y: number }
-  cur?: { x: number; y: number }
-  index: number
-  orig?: Roi
-}
-
 export function FigureComposer(): React.JSX.Element | null {
   const model = useModel()
   const grouped = useStore((s) => s.dataset?.source === 'groups')
@@ -160,15 +151,51 @@ export function FigureComposer(): React.JSX.Element | null {
     const methods = base.methods.filter((id) => methodIds.has(id))
     return { ...DEFAULT_FIGURE, ...base, samples: samples.length ? samples : [model.currentSample], methods: methods.length ? methods : model.methods.map((m) => m.id) }
   }, [model, stored, grouped])
-  const set = (patch: Partial<FigureSpec>): void => {
-    if (spec) useStore.setState({ figure: { ...spec, ...patch } })
+  // history: every committed change can be undone; quick successive changes (a slider being
+  // dragged, typing a number) count as one step
+  const history = useRef<{ past: FigureSpec[]; future: FigureSpec[]; at: number; key?: string }>({ past: [], future: [], at: 0 })
+  const [, bump] = useState(0)
+  const commit = (next: FigureSpec, merge?: string): void => {
+    if (!spec) return
+    const h = history.current
+    const now = performance.now()
+    // a slider being dragged (same setting, in quick succession) is one step
+    if (!(merge && merge === h.key && now - h.at < 1000)) h.past.push(spec)
+    if (h.past.length > 200) h.past.shift()
+    h.future = []
+    h.at = now
+    h.key = merge
+    useStore.setState({ figure: next })
+    bump((n) => n + 1)
   }
+  const set = (patch: Partial<FigureSpec>, merge = false): void => {
+    if (spec) commit({ ...spec, ...patch }, merge ? Object.keys(patch).join() : undefined)
+  }
+  /** For sliders and number fields: successive changes merge into one undo step. */
+  const tweak = (patch: Partial<FigureSpec>): void => set(patch, true)
+  const undo = (): void => {
+    const h = history.current
+    const prev = h.past.pop()
+    if (!prev || !spec) return
+    h.future.push(spec)
+    h.at = 0
+    useStore.setState({ figure: prev })
+    bump((n) => n + 1)
+  }
+  const redo = (): void => {
+    const h = history.current
+    const next = h.future.pop()
+    if (!next || !spec) return
+    h.past.push(spec)
+    h.at = 0
+    useStore.setState({ figure: next })
+    bump((n) => n + 1)
+  }
+  const [draft, setDraft] = useState<FigureSpec | null>(null)
+  const [tool, setTool] = useState<Tool>('select')
+  const shown = draft ?? spec
 
   const sources = useSources(model, spec)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const wrapRef = useRef<HTMLDivElement>(null)
-  const [fit, setFit] = useState(1)
-  const [drag, setDrag] = useState<Drag | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [pngScale, setPngScale] = useState(2)
   const [sampleFilter, setSampleFilter] = useState('')
@@ -200,88 +227,10 @@ export function FigureComposer(): React.JSX.Element | null {
       model.reference
     )
   }, [model, spec])
-  const layout = useMemo(() => (spec ? layoutFigure(spec, sizes, names, metrics) : null), [spec, sizes, names, metrics])
+  const grid = useMemo(() => (shown ? layoutFigure(shown, sizes, names, metrics) : null), [shown, sizes, names, metrics])
+  const layout = useMemo(() => (shown && grid ? composeFigure(shown, grid, canvasMeasure) : null), [shown, grid, sources.version])
 
-  // fit the preview into the available area
-  useEffect(() => {
-    const el = wrapRef.current
-    if (!el || !layout) return
-    const update = (): void => setFit(Math.min(1.5, (el.clientWidth - 32) / layout.width, (el.clientHeight - 32) / layout.height))
-    update()
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [layout])
-
-  // draw the preview (plus the ROI being dragged)
-  useEffect(() => {
-    const c = canvasRef.current
-    if (!c || !layout || !spec) return
-    const dpr = window.devicePixelRatio || 1
-    c.width = Math.round(layout.width * fit * dpr)
-    c.height = Math.round(layout.height * fit * dpr)
-    c.style.width = `${layout.width * fit}px`
-    c.style.height = `${layout.height * fit}px`
-    const shown = drag ? { ...spec, rois: { ...spec.rois, [drag.sample]: draftRois(spec, drag) } } : spec
-    const l = drag ? layoutFigure(shown, sizes, names, metrics) : layout
-    drawFigure(c.getContext('2d')!, l, shown, sources.get, fit * dpr)
-  }, [layout, fit, sources.version, drag])
-
-  useEffect(() => {
-    const esc = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') close()
-    }
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
-  }, [])
-
-  if (!model || !spec || !layout) return null
-
-  // ---------------------------------------------------------------- ROI editing on the preview
-
-  const mainImages = layout.items.filter((i): i is Extract<FigureItem, { type: 'image' }> => i.type === 'image' && !i.zoom)
-  const toFigure = (e: React.PointerEvent): { x: number; y: number } => {
-    const r = canvasRef.current!.getBoundingClientRect()
-    return { x: (e.clientX - r.left) / fit, y: (e.clientY - r.top) / fit }
-  }
-  const onDown = (e: React.PointerEvent): void => {
-    const p = toFigure(e)
-    const hit = mainImages.find((i) => p.x >= i.x && p.x <= i.x + i.w && p.y >= i.y && p.y <= i.y + i.h)
-    if (!hit) return
-    const local = { x: (p.x - hit.x) / hit.w, y: (p.y - hit.y) / hit.h }
-    const rois = spec.rois[hit.sample] ?? []
-    const inside = rois.findIndex((r) => local.x >= r.x && local.x <= r.x + r.w && local.y >= r.y && local.y <= r.y + r.h)
-    ;(e.target as Element).setPointerCapture(e.pointerId)
-    if (inside >= 0) setDrag({ kind: 'move', sample: hit.sample, box: hit, start: local, index: inside, orig: rois[inside] })
-    else if (rois.length < 4) setDrag({ kind: 'new', sample: hit.sample, box: hit, start: local, index: rois.length })
-  }
-  const onMove = (e: React.PointerEvent): void => {
-    if (!drag) return
-    const p = toFigure(e)
-    const local = { x: (p.x - drag.box.x) / drag.box.w, y: (p.y - drag.box.y) / drag.box.h }
-    setDrag({ ...drag, cur: local })
-  }
-  const onUp = (): void => {
-    if (!drag) return
-    const rois = draftRois(spec, drag)
-    setDrag(null)
-    const r = rois[drag.index]
-    if (drag.kind === 'new' && r && (r.w * (sizes[drag.sample]?.w ?? 100) < 3 || r.h * (sizes[drag.sample]?.h ?? 100) < 3)) return // a click, not a box
-    set({ rois: { ...spec.rois, [drag.sample]: rois } })
-  }
-  function draftRois(sp: FigureSpec, d: Drag): FigureSpec['rois'][string] {
-    const list = [...(sp.rois[d.sample] ?? [])]
-    const cur = d.cur ?? d.start
-    const size = sizes[d.sample] ?? { w: 100, h: 100 }
-    if (d.kind === 'new') {
-      const r = clampRoi({ x: Math.min(d.start.x, cur.x), y: Math.min(d.start.y, cur.y), w: Math.abs(cur.x - d.start.x), h: Math.abs(cur.y - d.start.y) }, size, 1)
-      list[d.index] = { ...r, color: ROI_COLORS[d.index % ROI_COLORS.length] }
-    } else if (d.orig) {
-      const o = d.orig
-      list[d.index] = { ...o, ...clampRoi({ x: o.x + cur.x - d.start.x, y: o.y + cur.y - d.start.y, w: o.w, h: o.h }, size, 1) }
-    }
-    return list
-  }
+  if (!model || !spec || !shown || !layout || !grid) return null
 
   // ---------------------------------------------------------------- export
 
@@ -405,9 +354,9 @@ export function FigureComposer(): React.JSX.Element | null {
                 </button>
               </div>
             </div>
-            <NumberRow label={spec.transpose ? tr('figure.rowHeight') : tr('figure.colWidth')} value={spec.cellSize} min={64} max={2048} step={16} unit="px" onChange={(v) => set({ cellSize: v })} />
-            <NumberRow label={tr('figure.gap')} value={spec.gap} min={0} max={64} unit="px" onChange={(v) => set({ gap: v })} />
-            <NumberRow label={tr('figure.padding')} value={spec.padding} min={0} max={128} unit="px" onChange={(v) => set({ padding: v })} />
+            <NumberRow label={spec.transpose ? tr('figure.rowHeight') : tr('figure.colWidth')} value={spec.cellSize} min={64} max={2048} step={16} unit="px" onChange={(v) => tweak({ cellSize: v })} />
+            <NumberRow label={tr('figure.gap')} value={spec.gap} min={0} max={64} unit="px" onChange={(v) => tweak({ gap: v })} />
+            <NumberRow label={tr('figure.padding')} value={spec.padding} min={0} max={128} unit="px" onChange={(v) => tweak({ padding: v })} />
             <SelectRow label={tr('figure.background')} value={spec.background} options={[['white', tr('figure.white')], ['transparent', tr('figure.transparent')]]} onChange={(v) => set({ background: v })} />
           </section>
           <section>
@@ -430,8 +379,51 @@ export function FigureComposer(): React.JSX.Element | null {
                   ['letter', '(a) (b) (c)']
                 ]} onChange={(v) => set({ sampleLabels: v })} />
             )}
-            <SelectRow label={tr('figure.font')} value={spec.font} options={[['serif', tr('figure.serif')], ['sans', tr('figure.sans')]]} onChange={(v) => set({ font: v })} />
-            <NumberRow label={tr('figure.fontSize')} value={spec.fontSize} min={8} max={96} unit="px" onChange={(v) => set({ fontSize: v })} />
+            <div className="fc-row">
+              <span>{tr('figure.font')}</span>
+              <FontPicker value={spec.font} onChange={(f) => set({ font: f ?? 'serif' })} testId="fig-font" />
+            </div>
+            <NumberRow label={tr('figure.fontSize')} value={spec.fontSize} min={8} max={96} unit="px" onChange={(v) => tweak({ fontSize: v })} />
+            <p className="note">{tr('figure.textHint')}</p>
+            {Object.keys(spec.labelStyles).length > 0 && (
+              <button className="btn btn-label sm" onClick={() => set({ labelStyles: {} })} data-testid="fig-reset-labels">
+                <Icon name="reset" />
+                <span className="btn-text">{tr('figure.resetLabels', { n: Object.keys(spec.labelStyles).length })}</span>
+              </button>
+            )}
+          </section>
+          <section>
+            <h4>{tr('figure.dividers')}</h4>
+            <div className="fc-row fc-checks">
+              <label className={`chip-check${spec.gridLines.rows ? ' on' : ''}`}>
+                <input type="checkbox" checked={spec.gridLines.rows} onChange={(e) => set({ gridLines: { ...spec.gridLines, rows: e.target.checked } })} data-testid="fig-lines-rows" />
+                {tr('figure.betweenRows')}
+              </label>
+              <label className={`chip-check${spec.gridLines.cols ? ' on' : ''}`}>
+                <input type="checkbox" checked={spec.gridLines.cols} onChange={(e) => set({ gridLines: { ...spec.gridLines, cols: e.target.checked } })} data-testid="fig-lines-cols" />
+                {tr('figure.betweenCols')}
+              </label>
+            </div>
+            {(spec.gridLines.rows || spec.gridLines.cols) && (
+              <>
+                <NumberRow label={tr('figure.lineWidth')} value={spec.gridLines.width} min={0.5} max={12} step={0.5} unit="px" onChange={(v) => tweak({ gridLines: { ...spec.gridLines, width: v } })} />
+                <SelectRow<LineDash>
+                  label={tr('figure.lineStyle')}
+                  value={spec.gridLines.dash}
+                  options={[
+                    ['solid', tr('figure.solid')],
+                    ['dashed', tr('figure.dashed')],
+                    ['dotted', tr('figure.dotted')]
+                  ]}
+                  onChange={(v) => set({ gridLines: { ...spec.gridLines, dash: v } })}
+                />
+                <label className="fc-row">
+                  <span>{tr('figure.lineColor')}</span>
+                  <input type="color" value={spec.gridLines.color} onChange={(e) => set({ gridLines: { ...spec.gridLines, color: e.target.value } })} />
+                </label>
+              </>
+            )}
+            <p className="note">{tr('figure.dividersHint')}</p>
           </section>
           <section>
             <h4>
@@ -470,9 +462,13 @@ export function FigureComposer(): React.JSX.Element | null {
               {tr('figure.zoom')} <small>{roiCount ? tr('figure.count', { n: roiCount }) : ''}</small>
             </h4>
             <p className="note">{tr('figure.zoomHint')}</p>
+            <button className={`btn btn-label sm${tool === 'roi' ? ' on' : ''}`} onClick={() => setTool(tool === 'roi' ? 'select' : 'roi')} data-testid="fig-roi-tool">
+              <Icon name="roi" />
+              <span className="btn-text">{tr('figure.drawBoxes')}</span>
+            </button>
             <SelectRow label={tr('figure.position')} value={spec.roiLayout} options={[['below', tr('figure.below')], ['inset', tr('figure.inset')]]} onChange={(v) => set({ roiLayout: v })} />
-            {spec.roiLayout === 'inset' && <NumberRow label={tr('figure.size')} value={Math.round(spec.insetScale * 100)} min={15} max={80} unit="%" onChange={(v) => set({ insetScale: v / 100 })} />}
-            <NumberRow label={tr('figure.lineWidth')} value={spec.roiLineWidth} min={1} max={12} unit="px" onChange={(v) => set({ roiLineWidth: v })} />
+            {spec.roiLayout === 'inset' && <NumberRow label={tr('figure.size')} value={Math.round(spec.insetScale * 100)} min={15} max={80} unit="%" onChange={(v) => tweak({ insetScale: v / 100 })} />}
+            <NumberRow label={tr('figure.lineWidth')} value={spec.roiLineWidth} min={1} max={12} unit="px" onChange={(v) => tweak({ roiLineWidth: v })} />
             <SelectRow
               label={tr('figure.interpolation')}
               value={spec.zoomSmoothing ? 'smooth' : 'nearest'}
@@ -506,17 +502,24 @@ export function FigureComposer(): React.JSX.Element | null {
             )}
           </section>
         </aside>
-        <div className="fc-preview" ref={wrapRef}>
-          <canvas
-            ref={canvasRef}
-            className={spec.background === 'transparent' ? 'checker' : ''}
-            onPointerDown={onDown}
-            onPointerMove={onMove}
-            onPointerUp={onUp}
-            onPointerCancel={() => setDrag(null)}
-            data-testid="fig-canvas"
-          />
-        </div>
+        <FigureCanvasEditor
+          spec={spec}
+          shown={shown}
+          layout={layout}
+          grid={grid}
+          setDraft={setDraft}
+          commit={commit}
+          undo={undo}
+          redo={redo}
+          canUndo={history.current.past.length > 0}
+          canRedo={history.current.future.length > 0}
+          source={sources.get}
+          sourcesVersion={sources.version}
+          sizes={sizes}
+          tool={tool}
+          setTool={setTool}
+          onClose={close}
+        />
       </div>
       <footer className="fc-foot">
         <span className="note">{tr('figure.formatsNote')}</span>

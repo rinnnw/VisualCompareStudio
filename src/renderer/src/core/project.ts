@@ -5,7 +5,7 @@ import { useStore, type AppState } from '../store'
 import type { OpenedProject, ProjectDataset, ProjectFile } from '../../../shared/media-types'
 import type { Alignment, DiffSettings, ViewMode, ViewState } from './types'
 import type { MetricsTable } from './metricsTable'
-import type { FigureSpec } from './figure'
+import { remapFigureMethods, type FigureSpec } from './figure'
 import { t as tr } from '../../../shared/i18n'
 
 /** An alignment with its tracks named by stable keys: `#3` = 4th saved file, `ds-m1` = dataset method m1. */
@@ -113,7 +113,7 @@ export function buildProject(s: AppState): { project: ProjectFile; skipped: stri
       audioIndex: saved.findIndex((t) => t.id === s.audioId),
       settings: settings as unknown as Record<string, unknown>,
       dataset,
-      figure: s.figure ?? undefined
+      figure: (s.figure && (s.dataset ? s.figure : remapFigureMethods(s.figure, keyOf))) ?? undefined
     },
     skipped
   }
@@ -227,7 +227,7 @@ export async function applyProject(opened: { project: ProjectFile; missing: stri
       rate: settings.rate ?? 1,
       alignments,
       alignOn: settings.alignOn ?? true,
-      figure: (project.figure as FigureSpec | undefined) ?? null
+      figure: project.figure ? (pd ? (project.figure as FigureSpec) : remapFigureMethods(project.figure as FigureSpec, (k) => idOf(k))) : null
     })
     const pair = settings.pairKeys
       ? [idOf(settings.pairKeys[0]), idOf(settings.pairKeys[1])]
