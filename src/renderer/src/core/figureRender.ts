@@ -55,6 +55,9 @@ export function placeRuns(it: TextItem, figureFont: FontFamily, measure: Measure
   return out
 }
 
+/** Outline width of haloed labels, as a share of the font size. */
+const HALO = 0.16
+
 const DASH: Record<LineDash, (w: number) => number[]> = {
   solid: () => [],
   dashed: (w) => [w * 4, w * 3],
@@ -128,6 +131,12 @@ function drawItem(
     const font = it.font ?? spec.font
     for (const r of placeRuns(it, spec.font, canvasMeasure)) {
       ctx.font = cssFont(font, it.size, r.bold, r.italic)
+      if (it.halo) {
+        ctx.strokeStyle = it.halo
+        ctx.lineWidth = it.size * HALO
+        ctx.lineJoin = 'round'
+        ctx.strokeText(r.text, r.x, r.y)
+      }
       ctx.fillStyle = r.color
       ctx.fillText(r.text, r.x, r.y)
     }
@@ -208,8 +217,9 @@ export async function figureSvg(layout: FigureLayout, spec: FigureSpec, source: 
       const runs = placeRuns(it, spec.font, canvasMeasure)
       const transform = `translate(${n(it.x)} ${n(it.y)})${it.vertical ? ' rotate(-90)' : ''}`
       // one <text> per run at its measured position: identical in every viewer, no reflow
+      const halo = it.halo ? ` stroke="${it.halo}" stroke-width="${n(it.size * HALO)}" stroke-linejoin="round" paint-order="stroke"` : ''
       out.push(
-        `<g transform="${transform}" font-family="${family}" font-size="${n(it.size)}">${runs
+        `<g transform="${transform}" font-family="${family}" font-size="${n(it.size)}"${halo}>${runs
           .map(
             (r) =>
               `<text x="${n(r.x)}" y="${n(r.y)}" fill="${r.color}"${r.bold ? ' font-weight="bold"' : ''}${r.italic ? ' font-style="italic"' : ''} xml:space="preserve">${esc(r.text)}</text>`
@@ -274,6 +284,7 @@ export async function figurePptx(layout: FigureLayout, spec: FigureSpec, source:
             bold: !!(r.bold ?? it.bold),
             italic: !!(r.italic ?? it.italic),
             color: hex(r.color ?? it.color),
+            ...(it.halo ? { outline: { color: hex(it.halo), size: pt(it.size * HALO * 0.5) } } : {}),
             ...(k === line.length - 1 && i < lines.length - 1 ? { breakLine: true } : {})
           }
         }))

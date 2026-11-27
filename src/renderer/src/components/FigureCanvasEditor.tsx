@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { clampRoi, fontStack, ROI_COLORS, type CanvasElement, type FigureItem, type FigureLayout, type FigureSpec, type LineDash, type TextRun, type TextStyle } from '../core/figure'
+import { clampRoi, fontStack, FRAME, ROI_COLORS, type CanvasElement, type FigureItem, type FigureLayout, type FigureSpec, type LineDash, type TextRun, type TextStyle } from '../core/figure'
 import { alignBoxes, ASCENT, itemBox, LINE_HEIGHT, moveElement, normalizeRuns, segmentDistance, snapBox, toggleRuns, type AlignOp, type Box, type Guide } from '../core/figureCanvas'
 import { canvasMeasure, drawFigure, type FigureSource } from '../core/figureRender'
 import { FontPicker } from './FontPicker'
@@ -32,6 +32,7 @@ type Drag = { frame: Frame } & (
   | { kind: 'end'; id: string; which: 1 | 2; orig: FigureSpec }
   | { kind: 'roi'; sample: string; img: ImageItem; start: Pt; index: number; origRoi: FigureSpec['rois'][string][number] | null; cur: FigureSpec['rois'][string][number] | null }
   | { kind: 'line'; start: Pt; cur: Pt }
+  | { kind: 'pline'; sample: string; img: ImageItem; start: Pt; cur: Pt }
 )
 
 let nextId = 0
@@ -194,7 +195,8 @@ export function FigureCanvasEditor({
   const elementItem = (id: string): FigureItem | undefined => layout.items.find((i) => (i.type === 'text' || i.type === 'line') && i.element === id)
   const labelItem = (key: string): TextItem | undefined => layout.items.find((i): i is TextItem => i.type === 'text' && i.key === key)
   const gridBox: Box = { x: (shown.gridAt?.x ?? 0) + origin.x, y: (shown.gridAt?.y ?? 0) + origin.y, w: grid.width, h: grid.height }
-  const mainImages = layout.items.filter((i): i is ImageItem => i.type === 'image' && !i.zoom)
+  const mainImages = layout.items.filter((i): i is ImageItem => i.type === 'image' && !i.zoom && i.method !== FRAME)
+  const frameImages = layout.items.filter((i): i is ImageItem => i.type === 'image' && i.method === FRAME)
   const labels = layout.items.filter((i): i is TextItem => i.type === 'text' && !!i.key && !!i.text)
   const toLayout = (e: { clientX: number; clientY: number }): Pt => {
     const r = canvasRef.current!.getBoundingClientRect()
@@ -284,6 +286,15 @@ export function FigureCanvasEditor({
       return
     }
 
+    // temporal profiles: drag across the reference frame to choose the slice
+    const fimg = shown.profile?.on ? frameImages.find((i) => inBox(p, i)) : undefined
+    if (fimg) {
+      const local = { x: Math.min(1, Math.max(0, (p.x - fimg.x) / fimg.w)), y: Math.min(1, Math.max(0, (p.y - fimg.y) / fimg.h)) }
+      setSel(NONE)
+      setDrag({ kind: 'pline', frame: frameNow(), sample: fimg.sample, img: fimg, start: local, cur: local })
+      return
+    }
+
     const roi = hitRoi(p)
     if (roi && (roi.index >= 0 || tool === 'roi')) {
       const rois = shown.rois[roi.img.sample] ?? []
@@ -319,6 +330,12 @@ export function FigureCanvasEditor({
     const c = inFrame(e, drag.frame)
     if (drag.kind === 'line') {
       setDrag({ ...drag, cur: e.shiftKey ? c : straighten(drag.start, c) })
+      return
+    }
+    if (drag.kind === 'pline') {
+      const lx = c.x + drag.frame.origin.x
+      const ly = c.y + drag.frame.origin.y
+      setDrag({ ...drag, cur: { x: Math.min(1, Math.max(0, (lx - drag.img.x) / drag.img.w)), y: Math.min(1, Math.max(0, (ly - drag.img.y) / drag.img.h)) } })
       return
     }
     if (drag.kind === 'end') {
@@ -375,6 +392,14 @@ export function FigureCanvasEditor({
       commit({ ...spec, elements: [...spec.elements, el] })
       setSel({ ...NONE, elements: [el.id] })
       setTool('select')
+      return
+    }
+    if (d.kind === 'pline') {
+      const pf = spec.profile
+      const old = pf.lines[d.sample] ?? { y: 0.5, x0: 0, x1: 1 }
+      const across = Math.abs(d.cur.x - d.start.x) * d.img.w * fit > 4
+      const line = across ? { y: d.start.y, x0: Math.min(d.start.x, d.cur.x), x1: Math.max(d.start.x, d.cur.x) } : { ...old, y: d.cur.y }
+      commit({ ...spec, profile: { ...pf, lines: { ...pf.lines, [d.sample]: line } } })
       return
     }
     if (d.kind === 'roi') {
@@ -736,7 +761,7 @@ export function FigureCanvasEditor({
           </>
         )}
         <span className="grow" />
-        <span className="fc-hint">{tr(`figure.hint_${tool}` as 'figure.hint_select')}</span>
+        <span className="fc-hint">{tr(tool === 'select' && shown.profile?.on && frameImages.length ? 'figure.hint_frame' : (`figure.hint_${tool}` as 'figure.hint_select'))}</span>
       </div>
       <div className="fc-preview" ref={wrapRef} onPointerDown={(e) => e.target === e.currentTarget && (editing ? finishEditing() : setSel(NONE))}>
         <div className="fc-stage" style={{ width: layout.width * fit, height: layout.height * fit }}>
@@ -766,6 +791,14 @@ export function FigureCanvasEditor({
                 <circle className="fc-handle" cx={l.x2 * fit} cy={l.y2 * fit} r={4} />
               </g>
             ))}
+            {drag?.kind === 'pline' &&
+              (() => {
+                const across = Math.abs(drag.cur.x - drag.start.x) * drag.img.w * fit > 4
+                const y = (drag.img.y + (across ? drag.start.y : drag.cur.y) * drag.img.h) * fit
+                const x0 = across ? Math.min(drag.start.x, drag.cur.x) : 0
+                const x1 = across ? Math.max(drag.start.x, drag.cur.x) : 1
+                return <line className="fc-pline" x1={(drag.img.x + x0 * drag.img.w) * fit} x2={(drag.img.x + x1 * drag.img.w) * fit} y1={y} y2={y} />
+              })()}
             {drag?.kind === 'roi' && drag.cur && (
               <rect
                 className="fc-roi-draft"

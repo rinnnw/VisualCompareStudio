@@ -4,7 +4,7 @@
  * writer draws; the helpers here measure text, hit-test and snap for the editor. Pure functions,
  * unit-tested (text is measured by a function the caller supplies).
  */
-import type { CanvasElement, FigureItem, FigureLayout, FigureSpec, FontFamily, TextRun, TextStyle } from './figure'
+import { FRAME, type CanvasElement, type FigureItem, type FigureLayout, type FigureSpec, type FontFamily, type TextRun, type TextStyle } from './figure'
 
 /** Width of `text` in px at `size` (canvas measureText in the app, an estimate in tests). */
 export type Measure = (text: string, size: number, font: FontFamily, bold?: boolean, italic?: boolean) => number
@@ -115,9 +115,11 @@ const shift = (it: FigureItem, dx: number, dy: number): FigureItem =>
  * and the free elements, moved so that nothing is cut off. `origin` maps canvas coordinates to
  * layout coordinates (layout = canvas + origin).
  */
-export function composeFigure(spec: FigureSpec, grid: FigureLayout, measure: Measure): FigureLayout {
+export function composeFigure(spec: FigureSpec, grid: FigureLayout, measure: Measure, frames?: Record<string, { w: number; h: number }>): FigureLayout {
   const g = spec.gridAt ?? { x: 0, y: 0 }
   const items: FigureItem[] = []
+  /** Generated things outside the grid (reference frames of temporal profiles). */
+  const extra: Box[] = []
   for (const it of grid.items) {
     const styled = it.type === 'text' && it.key ? styleLabel(it, spec.labelStyles?.[it.key]) : it
     items.push(shift(styled, g.x, g.y))
@@ -129,6 +131,31 @@ export function composeFigure(spec: FigureSpec, grid: FigureLayout, measure: Mea
     if (gl.rows) for (const y of rows) items.push(line(left, y, right, y))
     if (gl.cols) for (const x of cols) items.push(line(x, top, x, bottom))
   }
+  // temporal profiles: each sample's reference frame, slice marked in red, left of the grid
+  const pf = spec.profile
+  const spans = grid.grid?.spans
+  if (pf?.on && pf.showFrame && frames && spans) {
+    const samples = spec.samples.filter((s) => frames[s] && spans[s])
+    const gap = Math.max(spec.gap, 4)
+    const right = spec.padding - gap
+    const place = (s: string, y: number, h: number): void => {
+      const f = frames[s]
+      const w = (h * f.w) / f.h
+      const x = right - w
+      const line = pf.lines[s] ?? { y: 0.5, x0: 0, x1: 1 }
+      items.push({ type: 'image', sample: s, method: FRAME, crop: { x: 0, y: 0, w: 1, h: 1 }, x: x + g.x, y: y + g.y, w, h, zoom: false })
+      const ly = y + g.y + line.y * h
+      items.push({ type: 'line', x1: x + g.x + Math.min(line.x0, line.x1) * w, y1: ly, x2: x + g.x + Math.max(line.x0, line.x1) * w, y2: ly, color: '#e53935', width: Math.max(3, spec.fontSize / 6, h / 120), dash: 'solid' })
+      extra.push({ x: x + g.x, y: y + g.y, w, h })
+    }
+    if (!spec.transpose) for (const s of samples) place(s, spans[s].y, spans[s].h)
+    else if (samples.length) {
+      const top = Math.min(...samples.map((s) => spans[s].y))
+      const bottom = Math.max(...samples.map((s) => spans[s].y + spans[s].h))
+      const each = (bottom - top - gap * (samples.length - 1)) / samples.length
+      samples.forEach((s, i) => place(s, top + i * (each + gap), each))
+    }
+  }
   for (const el of spec.elements ?? []) items.push(elementItem(el, spec.font, measure))
 
   // bounds: the grid with its margin, plus every element with the same margin around it
@@ -137,6 +164,12 @@ export function composeFigure(spec: FigureSpec, grid: FigureLayout, measure: Mea
   let minY = g.y
   let maxX = g.x + grid.width
   let maxY = g.y + grid.height
+  for (const b of extra) {
+    minX = Math.min(minX, b.x - P)
+    minY = Math.min(minY, b.y - P)
+    maxX = Math.max(maxX, b.x + b.w + P)
+    maxY = Math.max(maxY, b.y + b.h + P)
+  }
   for (const it of items) {
     if (!('element' in it) || !it.element) continue
     const b = itemBox(it, spec.font, measure)

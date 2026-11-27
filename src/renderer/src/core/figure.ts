@@ -58,6 +58,22 @@ export type CanvasElement =
     }
   | { id: string; type: 'line'; x1: number; y1: number; x2: number; y2: number; color: string; width: number; dash: LineDash }
 
+/** Temporal profiles (x-t slices) instead of frames in the grid's cells (videos). */
+export interface ProfileSpec {
+  on: boolean
+  /** Slice per sample, in the reference frame (normalised). */
+  lines: Record<string, { y: number; x0: number; x1: number }>
+  /** Every Nth frame. */
+  step: number
+  /** Rows per frame. */
+  stretch: number
+  /** Timeline range (seconds); null = the whole clip. */
+  t0: number | null
+  t1: number | null
+  /** The reference frame with the slice marked, left of the grid. */
+  showFrame: boolean
+}
+
 export interface GridLines {
   rows: boolean
   cols: boolean
@@ -80,8 +96,8 @@ export interface FigureSpec {
   background: 'white' | 'transparent'
   font: FontFamily
   fontSize: number
-  /** Method names: once as headers, under every image, or not at all. */
-  methodLabels: 'header' | 'caption' | 'none'
+  /** Method names: once as headers, under every image, inside each image (left), or not at all. */
+  methodLabels: 'header' | 'caption' | 'inside' | 'none'
   /** Sample labels beside each row (column headers when transposed). */
   sampleLabels: 'name' | 'letter' | 'none'
   /** Metric keys shown under each image (e.g. ['psnr', 'ssim'] → "31.25 / 0.8921"). */
@@ -105,6 +121,7 @@ export interface FigureSpec {
   labelStyles: Record<string, TextStyle>
   /** Lines between the grid's rows / columns. */
   gridLines: GridLines
+  profile: ProfileSpec
 }
 
 export const ROI_COLORS = ['#e53935', '#43a047', '#1e88e5', '#fdd835']
@@ -129,8 +146,12 @@ export const DEFAULT_FIGURE: Omit<FigureSpec, 'samples' | 'methods'> = {
   gridAt: { x: 0, y: 0 },
   elements: [],
   labelStyles: {},
-  gridLines: { rows: false, cols: false, color: '#000000', width: 1, dash: 'solid' }
+  gridLines: { rows: false, cols: false, color: '#000000', width: 1, dash: 'solid' },
+  profile: { on: false, lines: {}, step: 1, stretch: 2, t0: null, t1: null, showFrame: true }
 }
+
+/** Source key of a sample's reference frame (shown next to temporal profiles). */
+export const FRAME = '@frame'
 
 export type FigureItem =
   | { type: 'image'; sample: string; method: string; crop: Rect; x: number; y: number; w: number; h: number; zoom: boolean }
@@ -152,6 +173,8 @@ export type FigureItem =
       font?: FontFamily
       /** Rotated 90° counter-clockwise around (x, y) (row labels). */
       vertical?: boolean
+      /** Outline colour (labels drawn over images). */
+      halo?: string
       /** Optional runs with their own style (metric values with highlights, hand-styled text). */
       runs?: TextRun[]
       /** Generated label this is (for hand styling): mh:method, mc:sample:method, mv:…, sl:sample. */
@@ -164,8 +187,8 @@ export interface FigureLayout {
   width: number
   height: number
   items: FigureItem[]
-  /** Where lines between grid rows / columns go (layout coordinates). */
-  grid?: { rows: number[]; cols: number[]; left: number; right: number; top: number; bottom: number }
+  /** Where lines between grid rows / columns go, and each sample's image area (layout coordinates). */
+  grid?: { rows: number[]; cols: number[]; left: number; right: number; top: number; bottom: number; spans?: Record<string, { x: number; y: number; w: number; h: number }> }
   /** Canvas → layout offset (composeFigure moves everything so nothing is cut off). */
   origin?: { x: number; y: number }
 }
@@ -208,6 +231,19 @@ export function layoutFigure(
   const gap = spec.gap
   const showMetrics = !!metrics && spec.metrics.length > 0
   const captionLines = (spec.methodLabels === 'caption' ? 1 : 0) + (showMetrics ? 1 : 0)
+  const spans: Record<string, { x: number; y: number; w: number; h: number }> = {}
+  const span = (s: string, x: number, y: number, w: number, h: number): void => {
+    const o = spans[s]
+    if (!o) spans[s] = { x, y, w, h }
+    else {
+      const x1 = Math.max(o.x + o.w, x + w)
+      const y1 = Math.max(o.y + o.h, y + h)
+      o.x = Math.min(o.x, x)
+      o.y = Math.min(o.y, y)
+      o.w = x1 - o.x
+      o.h = y1 - o.y
+    }
+  }
   const captionH = captionLines ? captionLines * lineH + gap / 2 : 0
   const headerH = spec.methodLabels === 'header' || (spec.transpose && spec.sampleLabels !== 'none') ? lineH + gap / 2 : 0
   const sideW = (!spec.transpose && spec.sampleLabels !== 'none') || (spec.transpose && spec.methodLabels === 'header') ? lineH + gap / 2 : 0
@@ -236,6 +272,9 @@ export function layoutFigure(
     const c = cellOf(s)
     const sz = size(s)
     items.push({ type: 'image', sample: s, method: m, crop: { x: 0, y: 0, w: 1, h: 1 }, x, y, w: c.w, h: c.imageH, zoom: false })
+    span(s, x, y, c.w, c.imageH)
+    if (spec.methodLabels === 'inside')
+      items.push({ type: 'text', x: x + fs * 0.5, y: y + c.imageH / 2 + fs * 0.35, text: names.method(m), size: fs, align: 'left', bold: true, color: '#ffffff', halo: '#000000', key: `mc:${s}:${m}` })
     const rois = spec.rois[s] ?? []
     const lw = spec.roiLineWidth
     for (const r of rois) items.push({ type: 'rect', x: x + r.x * c.w, y: y + r.y * c.imageH, w: r.w * c.w, h: r.h * c.imageH, color: r.color, lineWidth: lw })
@@ -353,7 +392,7 @@ export function layoutFigure(
     height = y0 + spec.methods.length * rowH + (spec.methods.length - 1) * gap + P
     for (let i = 1; i < spec.methods.length; i++) rows.push(y0 + i * (rowH + gap) - gap / 2)
   }
-  return { width: Math.ceil(width), height: Math.ceil(height), items, grid: { rows, cols, left: P, right: width - P, top: P, bottom: height - P } }
+  return { width: Math.ceil(width), height: Math.ceil(height), items, grid: { rows, cols, left: P, right: width - P, top: P, bottom: height - P, spans } }
 }
 
 /** Keeps a dragged ROI inside the image and at least a few pixels big. */

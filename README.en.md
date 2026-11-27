@@ -67,6 +67,10 @@ All views share one zoom and pan: scroll or drag in any cell and every cell foll
   - Generated method names, sample names and metric values can be selected too: bold, italic, colour, font and size; double-click to reword one (e.g. a method to “Ours”); “Select every label of this kind” restyles all method names at once; Delete hides a single label and “Reset” restores the defaults.
   - While editing text, select part of it and press Ctrl/⌘ + B / I to make just those words bold or italic.
   - Ctrl/⌘ + Z undoes, Ctrl/⌘ + Shift + Z redoes. The canvas grows when things are placed outside the grid, so nothing is cut off.
+- **Temporal profiles (x-t, videos)**: one row of the reference video (or part of it) is read from every frame and stacked downwards, so time runs top to bottom; flicker and temporal inconsistency show up as broken texture that single frames hide.
+  - Every track uses exactly decoded frames with its timeline offset and alignment; tracks of other sizes (e.g. LR) give the same scene row. The row sits on pixel centres, with no blending of neighbouring rows.
+  - Every Nth frame, vertical stretch and a time range are adjustable. The reference frame can be shown on the left with the slice marked in red; drag across it to choose the row and span.
+  - “Classic paper layout” stacks the methods with their names inside the slices. Works in quick compare, groups and datasets.
 - Export **PNG** (1–4×), **SVG**, **PDF** (vector text with embedded fonts, ready for LaTeX) or **PPTX** (every image, box and label is its own object to rearrange). Settings are saved with the project. PDFs embed the fonts used; SVG and PPTX name the font, so a computer without it substitutes another.
 
 **Timeline and projects**

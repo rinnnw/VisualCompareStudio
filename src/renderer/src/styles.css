@@ -863,6 +863,12 @@ input[type='range'] { accent-color: var(--accent); }
 .fc-sel.grid { stroke: #ff6b35; }
 .fc-sel.roi { stroke: #fff; stroke-dasharray: 3 3; }
 .fc-sel-line { stroke: #1e88e5; stroke-width: 1; stroke-dasharray: 4 3; }
+.fc-pline { stroke: #ff1744; stroke-width: 2.5; }
+.fc-toggle { align-self: flex-start; padding: 4px 9px 4px 6px; border-radius: 999px; border: 1px solid var(--line-2); font-size: 12px; }
+.fc-toggle.on { border-color: var(--accent-line); background: var(--accent-soft); }
+.fc-toggle input { accent-color: var(--accent); }
+.fc-row .fc-num { width: 62px; }
+.fc-size span { margin-left: 2px; }
 .fc-roi-draft { fill: rgba(255, 255, 255, 0.12); stroke-width: 2; }
 .fc-handle { fill: #fff; stroke: #1e88e5; stroke-width: 1.5; }
 .fc-guide { stroke: #ff2d95; stroke-width: 1; }

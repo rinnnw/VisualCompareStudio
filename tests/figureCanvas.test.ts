@@ -87,3 +87,22 @@ describe('figure method ids in projects', () => {
     expect(out.labelStyles).toEqual({ 'mc:current:#1': { bold: true }, 'mh:#0': { italic: true }, 'sl:current': { color: '#f00' } })
   })
 })
+
+describe('temporal profile layout', () => {
+  it('puts the reference frame left of the grid with the slice marked', () => {
+    const sp = spec({ transpose: true, profile: { ...DEFAULT_FIGURE.profile, on: true, showFrame: true, lines: { a: { y: 0.25, x0: 0.5, x1: 1 } } } })
+    const grid = layoutFigure(sp, { a: { w: 400, h: 100 } }, names)
+    const c = composeFigure(sp, grid, approxMeasure, { a: { w: 200, h: 100 } })
+    const frame = c.items.find((i) => i.type === 'image' && i.method === '@frame')!
+    const imgs = c.items.filter((i) => i.type === 'image' && i.method !== '@frame')
+    expect(frame.type === 'image' && imgs.every((i) => i.type === 'image' && i.x > frame.x + frame.w)).toBe(true)
+    // spans the stacked methods; 2:1 aspect
+    if (frame.type !== 'image') throw new Error()
+    // two 200 px rows, a 31 px caption and a 10 px gap between them
+    expect(frame.h).toBeCloseTo(200 + 31 + 10 + 200)
+    expect(frame.w).toBeCloseTo(frame.h * 2)
+    const red = c.items.find((i) => i.type === 'line')!
+    expect(red.type === 'line' && [red.x1, red.x2, red.y1]).toEqual([frame.x + frame.w / 2, frame.x + frame.w, frame.y + frame.h / 4])
+    expect(c.origin!.x).toBeGreaterThan(0)
+  })
+})
