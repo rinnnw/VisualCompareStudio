@@ -145,7 +145,7 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
               aria-selected={tab === 'samples'}
               data-testid="tab-samples"
             >
-              {tr('media.tabSamples')}
+              {ds.source === 'groups' ? tr('media.tabGroups') : tr('media.tabSamples')}
             </button>
           </div>
         ) : (
@@ -157,6 +157,9 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
           </span>
         )}
         <span className="grow" />
+        {!ds && window.vcs && s.tracks.some((t) => t.path) && (
+          <IconButton icon="group" label={tr('media.group')} tip={tr('media.groupTip')} className="sm" onClick={() => useStore.setState({ groupsOpen: true })} data-testid="make-group" />
+        )}
         <IconButton icon="paste" tip={tr('media.paste')} kbd="Ctrl/⌘+V" onClick={() => void importClipboard()} />
         <IconButton icon="plus" tip={tr('media.importFiles')} kbd="Ctrl/⌘+O" onClick={onImport} />
       </div>
@@ -332,6 +335,10 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
         >
           <Icon name="language" />
           <span className="btn-text">{tr('common.switchLanguage')}</span>
+        </button>
+        <button className="btn btn-label sm ghost" onClick={() => useStore.setState({ guideOpen: true })} data-tip={tr('guide.openTip')} data-kbd="F1" data-testid="guide-open">
+          <Icon name="info" />
+          <span className="btn-text">{tr('guide.open')}</span>
         </button>
         <button className="btn btn-label sm ghost" onClick={onShortcuts} data-tip={tr('media.shortcutsTip')} data-kbd="?">
           <Icon name="keyboard" />

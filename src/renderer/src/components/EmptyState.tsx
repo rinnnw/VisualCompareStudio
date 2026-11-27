@@ -119,6 +119,10 @@ export function EmptyState({ onImport, onImportUrl, hasHidden }: { onImport: () 
             <span className="btn-text">{tr('empty.dataset')}</span>
           </button>
         )}
+        <button className="btn btn-label" onClick={() => useStore.setState({ guideOpen: true })} data-tip={tr('guide.openTip')} data-testid="empty-guide">
+          <Icon name="info" />
+          <span className="btn-text">{tr('guide.open')}</span>
+        </button>
       </div>
       {hasContinue ? (
         <Continue />

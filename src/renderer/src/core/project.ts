@@ -1,11 +1,11 @@
 import { disposeMedia, loadSources } from './media'
 import { closeDataset, openDataset } from './datasetRuntime'
-import { buildDataset, type FolderScan } from './dataset'
+import { buildDataset, type Dataset, type FolderScan } from './dataset'
 import { useStore, type AppState } from '../store'
 import type { OpenedProject, ProjectDataset, ProjectFile } from '../../../shared/media-types'
 import type { Alignment, DiffSettings, ViewMode, ViewState } from './types'
 import type { MetricsTable } from './metricsTable'
-import type { FigureSpec } from './figure'
+import { remapFigureMethods, type FigureSpec } from './figure'
 import { t as tr } from '../../../shared/i18n'
 
 /** An alignment with its tracks named by stable keys: `#3` = 4th saved file, `ds-m1` = dataset method m1. */
@@ -94,7 +94,8 @@ export function buildProject(s: AppState): { project: ProjectFile; skipped: stri
       activeReferenceMethodId: ref,
       sampleKey: current,
       alignments: perSample,
-      metricsTable: s.datasetMetrics ?? undefined
+      metricsTable: s.datasetMetrics ?? undefined,
+      groups: ds.source === 'groups' ? ds.samples.map((x) => ({ key: x.key, files: x.files })) : undefined
     }
   }
 
@@ -112,7 +113,7 @@ export function buildProject(s: AppState): { project: ProjectFile; skipped: stri
       audioIndex: saved.findIndex((t) => t.id === s.audioId),
       settings: settings as unknown as Record<string, unknown>,
       dataset,
-      figure: s.figure ?? undefined
+      figure: (s.figure && (s.dataset ? s.figure : remapFigureMethods(s.figure, keyOf))) ?? undefined
     },
     skipped
   }
@@ -155,10 +156,21 @@ export async function applyProject(opened: { project: ProjectFile; missing: stri
     const keyToId = new Map<string, string>()
     const pd = project.dataset
     if (pd) {
-      const scans = await window.vcs!.scanFolders(pd.methods.map((m) => m.folder))
-      const folders: FolderScan[] = pd.methods.map((m, i) => ({ folder: m.folder, name: m.name, files: scans[i]?.files ?? [] }))
-      const refIndex = Math.max(0, pd.methods.findIndex((m) => m.id === pd.referenceMethodId))
-      const ds = buildDataset(folders, refIndex, pd.methods.map((m) => m.id))
+      let ds: Dataset
+      if (pd.groups) {
+        ds = {
+          source: 'groups',
+          methods: pd.methods.map((m) => ({ id: m.id, name: m.name, folder: '' })),
+          referenceMethodId: pd.referenceMethodId,
+          samples: pd.groups.map((g) => ({ key: g.key, files: Object.fromEntries(pd.methods.map((m) => [m.id, g.files[m.id] ?? null])) })),
+          unmatched: {}
+        }
+      } else {
+        const scans = await window.vcs!.scanFolders(pd.methods.map((m) => m.folder))
+        const folders: FolderScan[] = pd.methods.map((m, i) => ({ folder: m.folder, name: m.name, files: scans[i]?.files ?? [] }))
+        const refIndex = Math.max(0, pd.methods.findIndex((m) => m.id === pd.referenceMethodId))
+        ds = buildDataset(folders, refIndex, pd.methods.map((m) => m.id))
+      }
       for (const m of pd.methods) keyToId.set(`ds-${m.id}`, `ds-${m.id}`)
       const restore = (map: ProjectDataset['alignments'][string]): Record<string, Alignment> => {
         const out: Record<string, Alignment> = {}
@@ -215,7 +227,7 @@ export async function applyProject(opened: { project: ProjectFile; missing: stri
       rate: settings.rate ?? 1,
       alignments,
       alignOn: settings.alignOn ?? true,
-      figure: (project.figure as FigureSpec | undefined) ?? null
+      figure: project.figure ? (pd ? (project.figure as FigureSpec) : remapFigureMethods(project.figure as FigureSpec, (k) => idOf(k))) : null
     })
     const pair = settings.pairKeys
       ? [idOf(settings.pairKeys[0]), idOf(settings.pairKeys[1])]
@@ -336,7 +348,15 @@ export async function relinkMissing(): Promise<void> {
   const project: ProjectFile = {
     ...r.project,
     tracks: r.project.tracks.map((t) => ({ ...t, path: swap(t.path), rel: found[t.path] ? undefined : t.rel })),
-    dataset: r.project.dataset && { ...r.project.dataset, methods: r.project.dataset.methods.map((m) => ({ ...m, folder: swap(m.folder) })) }
+    dataset: r.project.dataset && {
+      ...r.project.dataset,
+      methods: r.project.dataset.methods.map((m) => ({ ...m, folder: swap(m.folder) })),
+      groups: r.project.dataset.groups?.map((g) => ({
+        ...g,
+        files: Object.fromEntries(Object.entries(g.files).map(([k, p]) => [k, p && swap(p)])),
+        rel: g.rel && Object.fromEntries(Object.entries(g.rel).filter(([k]) => !(g.files[k] && found[g.files[k]!])))
+      }))
+    }
   }
   // Keep the current view state (the user may have changed things since opening).
   const live = buildProject(useStore.getState()).project

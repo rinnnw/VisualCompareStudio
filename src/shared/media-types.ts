@@ -89,6 +89,11 @@ export interface ProjectDataset {
   alignments: Record<string, Record<string, { refMethodId: string; m: number[]; manual: boolean; score: number | null; clip?: unknown }>>
   /** Dataset metrics table (renderer type MetricsTable). */
   metricsTable?: unknown
+  /**
+   * Image groups (put together by hand): every sample with its files by method id. Present
+   * instead of method folders, which are then empty.
+   */
+  groups?: { key: string; files: Record<string, string | null>; rel?: Record<string, string> }[]
 }
 
 export interface OpenedProject {

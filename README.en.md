@@ -49,6 +49,7 @@ All views share one zoom and pan: scroll or drag in any cell and every cell foll
 **Dataset mode** (papers / method comparisons)
 
 - Import several folders, one per method (e.g. `GT/`, `RCAN/`, `EDSR/`), or just their parent folder. Files are paired with the reference folder by name: exact matches first, then names that contain the reference name (`0801.png` ↔ `0801_x4_SR.png`, `0801x4.png`, `baby.png` ↔ `babyx4.png`); ambiguous files are left unpaired.
+- **Image groups** (no folder layout needed): in a quick compare, click “Group” in the media panel and the current pictures become group 1; “Add a group…” picks or takes dropped pictures for another group, as many as you need. Each row is a group, each column a method: new pictures go to the column their file name (`0802_EDSR.png` → EDSR) or folder name (`EDSR/0802.png`) mentions, and any cell can be changed by hand. Metrics use the picture in each group’s reference column. From there, groups work like a dataset: step through them, compute metrics, put several in one figure; they are saved with the project. “Ungroup” goes back to a normal comparison.
 - Before opening you can rename methods, reorder them and choose the reference (GT / HR / reference / 原图 and similar names are detected), with paired and unpaired counts per method.
 - The sample bar and **[ / ]** (or PageUp / PageDown) step through samples; every mode, metric and alignment applies to the current sample. The “Samples” tab on the left is searchable, with coloured dots for the methods each sample has. Neighbouring samples are preloaded; alignments are kept per sample.
 - **Outputs of another size**: pictures a few pixels off the reference (super-resolution outputs are often 1–3 pixels smaller because the GT was cropped to a multiple of the scale) are shown and compared **pixel for pixel from the top-left corner**, on the common region only, never resampled (as BasicSR does after cropping the GT). LR pictures an integer factor smaller (×2 ×3 ×4 ×8) are upsampled with **MATLAB bicubic** (as BasicSR / pyiqa `imresize`) before measuring. Only other sizes are rescaled, and those are marked “Rescaled”. The track list, metrics panel and metrics table show which case applies.
@@ -58,9 +59,21 @@ All views share one zoom and pan: scroll or drag in any cell and every cell foll
 **Figures** (for papers and slides)
 
 - “Figure” in the toolbar or sample bar: choose samples and methods and lay them out as rows = samples, columns = methods (or transposed), with a live preview.
-- Drag on the preview to add **zoomed regions** (up to 4 per row; move, recolour or copy them to every row), shown below the image or in a corner; nearest-neighbour by default so pixels stay visible.
-- Captions show method names and **metrics** (dataset metrics, imported CSV columns, or the metrics panel in a quick compare); each metric is ranked separately, best in bold red, second in blue. Method names can also be a single header row, and samples can be labelled (a)(b)(c). Font (Times / Arial), size, column width, gaps and background (white / transparent) are adjustable.
-- Export **PNG** (1–4×), **SVG**, **PDF** (vector text with embedded fonts, ready for LaTeX) or **PPTX** (every image, box and label is its own object to rearrange). Settings are saved with the project.
+- With the zoom-box tool (R), drag on the preview to add **zoomed regions** (up to 4 per row; move, recolour or copy them to every row), shown below the image or in a corner; nearest-neighbour by default so pixels stay visible.
+- Captions show method names and **metrics** (dataset metrics, imported CSV columns, or the metrics panel in a quick compare); each metric is ranked separately, best in bold red, second in blue. Method names can also be a single header row, and samples can be labelled (a)(b)(c). Font (Times / Arial or **any installed font**), size, column width, gaps and background (white / transparent) are adjustable.
+- **Canvas editing**: the toolbar above the preview has four tools: select (V), zoom box (R), text (T) and line (L).
+  - Add text anywhere (for example a scene or task description on the left, several lines if you like) and lines (solid / dashed / dotted, straightened when close to horizontal or vertical); divider lines between the grid’s rows or columns are one click.
+  - Dragging text, lines or the whole image grid snaps to the edges and centres of everything else, with guides (hold Alt to place freely); with several selected (Shift-click), align left / centre / right / top / middle / bottom or distribute them; arrow keys nudge (Shift: 10 px).
+  - Generated method names, sample names and metric values can be selected too: bold, italic, colour, font and size; double-click to reword one (e.g. a method to “Ours”); “Select every label of this kind” restyles all method names at once; Delete hides a single label and “Reset” restores the defaults.
+  - While editing text, select part of it and press Ctrl/⌘ + B / I to make just those words bold or italic.
+  - Ctrl/⌘ + Z undoes, Ctrl/⌘ + Shift + Z redoes. The canvas grows when things are placed outside the grid, so nothing is cut off.
+- **Temporal profiles (x-t, videos)**: one row of the reference video (or part of it) is read from every frame and stacked downwards, so time runs top to bottom; flicker and temporal inconsistency show up as broken texture that single frames hide.
+  - Every track uses exactly decoded frames with its timeline offset and alignment; tracks of other sizes (e.g. LR) give the same scene row. The row sits on pixel centres, with no blending of neighbouring rows.
+  - Every Nth frame, vertical stretch and a time range are adjustable. The reference frame can be shown on the left with the slice marked in red; drag across it to choose the row and span.
+  - “Classic paper layout” stacks the methods with their names inside the slices. Works in quick compare, groups and datasets.
+- Export **PNG** (1–4×), **SVG**, **PDF** (vector text with embedded fonts, ready for LaTeX) or **PPTX** (every image, box and label is its own object to rearrange). Settings are saved with the project. PDFs embed the fonts used; SVG and PPTX name the font, so a computer without it substitutes another.
+
+**Guide**: “Guide” on the start page or bottom left (F1) walks through the main tasks step by step: comparing pictures and videos, alignment, metrics, datasets and groups, figures, temporal profiles and projects.
 
 **Timeline and projects**
 

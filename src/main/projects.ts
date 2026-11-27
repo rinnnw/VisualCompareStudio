@@ -67,7 +67,16 @@ function withRelativePaths(project: ProjectFile, file: string): ProjectFile {
     tracks: project.tracks.map((t) => ({ ...t, rel: toRel(dir, t.path) })),
     dataset: project.dataset && {
       ...project.dataset,
-      methods: project.dataset.methods.map((m) => ({ ...m, rel: toRel(dir, m.folder) }))
+      methods: project.dataset.methods.map((m) => ({ ...m, rel: m.folder ? toRel(dir, m.folder) : undefined })),
+      groups: project.dataset.groups?.map((g) => ({
+        ...g,
+        rel: Object.fromEntries(
+          Object.entries(g.files).flatMap(([k, p]) => {
+            const r = p ? toRel(dir, p) : undefined
+            return r ? [[k, r] as const] : []
+          })
+        )
+      }))
     }
   }
 }
@@ -88,7 +97,15 @@ async function resolvePaths(project: ProjectFile, file: string): Promise<{ proje
   const tracks = await Promise.all(project.tracks.map(async (t) => ({ ...t, path: await pick(t.path, t.rel) })))
   const dataset = project.dataset && {
     ...project.dataset,
-    methods: await Promise.all(project.dataset.methods.map(async (m) => ({ ...m, folder: await pick(m.folder, m.rel) })))
+    methods: await Promise.all(project.dataset.methods.map(async (m) => ({ ...m, folder: m.folder ? await pick(m.folder, m.rel) : m.folder }))),
+    groups:
+      project.dataset.groups &&
+      (await Promise.all(
+        project.dataset.groups.map(async (g) => ({
+          ...g,
+          files: Object.fromEntries(await Promise.all(Object.entries(g.files).map(async ([k, p]) => [k, p ? await pick(p, g.rel?.[k]) : null] as const)))
+        }))
+      ))
   }
   return { project: { ...project, tracks, dataset }, missing }
 }

@@ -17,6 +17,8 @@ import { ShortcutsDialog } from './components/ShortcutsDialog'
 import { TooltipLayer } from './components/ui'
 import { InfoPanel } from './components/InfoPanel'
 import { DatasetDialog } from './components/DatasetDialog'
+import { GroupsDialog } from './components/GroupsDialog'
+import { GuideDialog } from './components/GuideDialog'
 import { SampleBar } from './components/SampleBar'
 import { DatasetMetricsDialog } from './components/DatasetMetricsDialog'
 import { FigureComposer } from './components/FigureComposer'
@@ -25,8 +27,8 @@ import { initProjects, openProject, saveProject } from './core/project'
 import { t as tr } from '../../shared/i18n'
 
 const isTyping = (el: EventTarget | null): boolean =>
-  el instanceof HTMLElement && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') &&
-  !(el instanceof HTMLInputElement && el.type === 'range')
+  el instanceof HTMLElement &&
+  (el.isContentEditable || ((el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') && !(el instanceof HTMLInputElement && el.type === 'range')))
 
 export function App(): React.JSX.Element {
   const fileInput = useRef<HTMLInputElement>(null)
@@ -37,6 +39,8 @@ export function App(): React.JSX.Element {
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const dragDepth = useRef(0)
   const datasetDialog = useStore((s) => s.datasetDialog)
+  const groupsOpen = useStore((s) => s.groupsOpen)
+  const guideOpen = useStore((s) => s.guideOpen)
   const metricsTableOpen = useStore((s) => s.metricsTableOpen)
   const figureOpen = useStore((s) => s.figureOpen)
 
@@ -83,6 +87,8 @@ export function App(): React.JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       if (isTyping(e.target) || e.altKey) return
       const s = useStore.getState()
+      // the figure composer covers the app and has its own keys
+      if (s.figureOpen) return
       const duration = timelineDuration(s)
       const fps = masterFps(s)
       const rateIdx = PLAYBACK_RATES.indexOf(s.rate)
@@ -213,6 +219,9 @@ export function App(): React.JSX.Element {
           case 'Escape':
             s.exitTransient()
             return true
+          case 'F1':
+            useStore.setState({ guideOpen: true })
+            return true
           case '?':
           case '/':
             if (key === '/' && !e.shiftKey) return false
@@ -242,7 +251,8 @@ export function App(): React.JSX.Element {
       key={lang}
       className="app"
       onDragEnter={(e) => {
-        if (!hasFiles(e)) return
+        // the groups dialog takes its own drops
+        if (!hasFiles(e) || useStore.getState().groupsOpen) return
         dragDepth.current++
         setDragging(true)
       }}
@@ -288,6 +298,8 @@ export function App(): React.JSX.Element {
       />
       {dragging && <div className="drop-overlay">{tr('viewer.dropToImport')}</div>}
       {datasetDialog && <DatasetDialog scans={datasetDialog} />}
+      {groupsOpen && <GroupsDialog />}
+      {guideOpen && <GuideDialog onClose={() => useStore.setState({ guideOpen: false })} onImport={openPicker} onShortcuts={() => setShortcutsOpen(true)} />}
       {metricsTableOpen && <DatasetMetricsDialog />}
       {figureOpen && <FigureComposer />}
       {urlOpen && <UrlDialog onClose={() => setUrlOpen(false)} />}

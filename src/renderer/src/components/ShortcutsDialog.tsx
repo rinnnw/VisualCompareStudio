@@ -58,6 +58,7 @@ const GROUPS: { title: 'play' | 'view' | 'analyze' | 'file'; items: [string[], K
       [[MOD, 'Shift', 'S'], 'shortcuts.saveAs'],
       [[MOD, 'Shift', 'O'], 'shortcuts.openProject'],
       [[MOD, 'E'], 'shortcuts.export'],
+      [['F1'], 'shortcuts.guide'],
       [['?'], 'shortcuts.help']
     ]
   }

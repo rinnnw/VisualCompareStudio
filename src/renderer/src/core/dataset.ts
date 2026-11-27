@@ -33,6 +33,8 @@ export interface Dataset {
   samples: DatasetSample[]
   /** Files that could not be matched to any reference sample, per method. */
   unmatched: Record<string, string[]>
+  /** 'groups': put together by hand from loose files (core/groups.ts); samples list their files. */
+  source?: 'folders' | 'groups'
 }
 
 const REFERENCE_NAMES = /^(gt|hr|hq|ground[\s_-]?truth|references?|ref|originals?|targets?|labels?|source|src|原图|参考)$/i // i18n-ok: matches folder names in either language
@@ -41,6 +43,9 @@ export const stem = (name: string): string => name.replace(/\.[^.]+$/, '')
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 export const naturalCompare = (a: string, b: string): number => collator.compare(a, b)
+
+/** Whether a folder or column name says "reference" (GT, HR, original…). */
+export const isReferenceName = (name: string): boolean => REFERENCE_NAMES.test(name.trim())
 
 /** The folder that most likely holds the reference images (GT / HR / original…), else the first. */
 export function guessReference(folders: FolderScan[]): number {
