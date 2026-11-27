@@ -696,6 +696,26 @@ input[type='range'] { accent-color: var(--accent); }
 .ds-name:focus { border-color: var(--accent-line); background: var(--bg); outline: 0; }
 .ds-path { font: 11px var(--mono); color: var(--text-3); padding: 0 8px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
 .ds-row-actions { white-space: nowrap; width: 80px; }
+/* Guide */
+.modal.guide { width: 880px; height: min(640px, calc(100% - 48px)); padding-bottom: 0; }
+.guide-body { flex: 1; min-height: 0; display: flex; margin: 0 !important; border-top: 0; }
+.guide-nav { width: 220px; flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px; border-right: 1px solid var(--line); background: var(--surface-2); overflow-y: auto; }
+.guide-nav button {
+  display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2);
+  font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.guide-nav button:hover { background: var(--surface-3); color: var(--text); }
+.guide-nav button.on { background: var(--accent-soft); color: var(--accent); }
+.guide-nav .grow { flex: 1; }
+.guide-content { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 26px 26px; }
+.guide-content h2 { display: flex; align-items: center; gap: 10px; margin: 10px 0 14px; font-size: 18px; font-weight: 600; }
+.guide-content h2 svg { color: var(--accent); }
+.guide-content ol { margin: 0 0 18px; padding: 0; list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 12px; }
+.guide-content li { counter-increment: step; position: relative; padding-left: 36px; font-size: 13.5px; line-height: 1.65; color: var(--text-2); }
+.guide-content li::before {
+  content: counter(step); position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  font: 600 12px var(--mono); color: var(--accent); background: var(--accent-soft);
+}
 /* Image groups dialog */
 .groups-dialog { width: 980px; position: relative; }
 .groups-dialog.dropping { outline: 2px dashed var(--accent); outline-offset: -2px; }

@@ -336,6 +336,10 @@ export function MediaPanel({ onImport, onShortcuts }: { onImport: () => void; on
           <Icon name="language" />
           <span className="btn-text">{tr('common.switchLanguage')}</span>
         </button>
+        <button className="btn btn-label sm ghost" onClick={() => useStore.setState({ guideOpen: true })} data-tip={tr('guide.openTip')} data-kbd="F1" data-testid="guide-open">
+          <Icon name="info" />
+          <span className="btn-text">{tr('guide.open')}</span>
+        </button>
         <button className="btn btn-label sm ghost" onClick={onShortcuts} data-tip={tr('media.shortcutsTip')} data-kbd="?">
           <Icon name="keyboard" />
           <span className="btn-text">{tr('media.shortcuts')}</span>

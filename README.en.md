@@ -73,6 +73,8 @@ All views share one zoom and pan: scroll or drag in any cell and every cell foll
   - “Classic paper layout” stacks the methods with their names inside the slices. Works in quick compare, groups and datasets.
 - Export **PNG** (1–4×), **SVG**, **PDF** (vector text with embedded fonts, ready for LaTeX) or **PPTX** (every image, box and label is its own object to rearrange). Settings are saved with the project. PDFs embed the fonts used; SVG and PPTX name the font, so a computer without it substitutes another.
 
+**Guide**: “Guide” on the start page or bottom left (F1) walks through the main tasks step by step: comparing pictures and videos, alignment, metrics, datasets and groups, figures, temporal profiles and projects.
+
 **Timeline and projects**
 
 - Multi-track timeline: drag clips to change each track’s start, snapping to frames, the playhead and other clips (hold Shift to snap to frames only); click or drag the ruler to seek; Ctrl/⌘ + wheel to zoom.

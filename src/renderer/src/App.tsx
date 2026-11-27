@@ -18,6 +18,7 @@ import { TooltipLayer } from './components/ui'
 import { InfoPanel } from './components/InfoPanel'
 import { DatasetDialog } from './components/DatasetDialog'
 import { GroupsDialog } from './components/GroupsDialog'
+import { GuideDialog } from './components/GuideDialog'
 import { SampleBar } from './components/SampleBar'
 import { DatasetMetricsDialog } from './components/DatasetMetricsDialog'
 import { FigureComposer } from './components/FigureComposer'
@@ -39,6 +40,7 @@ export function App(): React.JSX.Element {
   const dragDepth = useRef(0)
   const datasetDialog = useStore((s) => s.datasetDialog)
   const groupsOpen = useStore((s) => s.groupsOpen)
+  const guideOpen = useStore((s) => s.guideOpen)
   const metricsTableOpen = useStore((s) => s.metricsTableOpen)
   const figureOpen = useStore((s) => s.figureOpen)
 
@@ -217,6 +219,9 @@ export function App(): React.JSX.Element {
           case 'Escape':
             s.exitTransient()
             return true
+          case 'F1':
+            useStore.setState({ guideOpen: true })
+            return true
           case '?':
           case '/':
             if (key === '/' && !e.shiftKey) return false
@@ -294,6 +299,7 @@ export function App(): React.JSX.Element {
       {dragging && <div className="drop-overlay">{tr('viewer.dropToImport')}</div>}
       {datasetDialog && <DatasetDialog scans={datasetDialog} />}
       {groupsOpen && <GroupsDialog />}
+      {guideOpen && <GuideDialog onClose={() => useStore.setState({ guideOpen: false })} onImport={openPicker} onShortcuts={() => setShortcutsOpen(true)} />}
       {metricsTableOpen && <DatasetMetricsDialog />}
       {figureOpen && <FigureComposer />}
       {urlOpen && <UrlDialog onClose={() => setUrlOpen(false)} />}

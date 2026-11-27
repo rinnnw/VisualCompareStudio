@@ -142,6 +142,7 @@ export const diff = {
 } as const
 
 export const shortcuts = {
+  guide: ['使用教程', 'Guide'],
   title: ['快捷键', 'Keyboard shortcuts'],
   groups: { play: ['播放', 'Playback'], view: ['查看', 'View'], analyze: ['分析', 'Analysis'], file: ['文件', 'File'] },
   keys: { space: ['空格', 'Space'], wheel: ['滚轮', 'Wheel'], drag: ['拖动', 'Drag'], dblclick: ['双击', 'Double-click'], twoCells: ['点两格', 'click two cells'] },
